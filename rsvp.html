@@ -15,7 +15,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="bida.css?v=20261122b">
+<link rel="stylesheet" href="bida.css?v=20261123a">
 <style>
   /* Big, clear and friendly: large text and tap targets, one question at a time on the screen */
   html, body { background: var(--cream); }
@@ -48,6 +48,8 @@
   .rv-step:disabled { opacity: .4; }
   .rv-num { min-width: 70px; text-align: center; font: 800 44px/1 var(--f2); }
   .rv-num small { display: block; font: 800 13px/1.3 var(--f); color: var(--ink-2); }
+  .rv-guest { margin-top: 8px; min-height: 50px; font-size: 17px; }
+  .rv-note { margin-top: 12px; padding: 10px 12px; border-radius: 12px; background: var(--cream); border: 2px dashed var(--ink); font: 700 14px/1.35 var(--f); color: var(--ink-2); text-align: center; }
   .rv-send { width: 100%; min-height: 62px; margin-top: 18px; border: 3px solid var(--ink); border-radius: 99px; background: var(--chili); color: #fff; font: 800 21px/1 var(--f2); cursor: pointer; box-shadow: 4px 4px 0 var(--ink); }
   .rv-send:disabled { background: #CFC2A6; color: var(--ink-2); cursor: default; }
   .rv-send:active:not(:disabled) { transform: translate(3px, 3px); box-shadow: 1px 1px 0 var(--ink); }
@@ -93,7 +95,7 @@
   const store = { get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { } } };
   const id = new URLSearchParams(location.search).get('r') || '';
   const main = $('#rv'), flags = main.querySelector('.rv-flags').outerHTML;
-  const S = { ev: null, going: null, count: 1, name: '', sending: false };
+  const S = { ev: null, going: null, count: 1, name: '', guests: [], sending: false };
   const mine = store.get('bv_rsvp_' + id, null);          // what this phone already answered (shown as "Na-send na")
 
   function closed(msg, sub) { main.innerHTML = flags + `<div class="rv-closed"><h2>${esc(msg)}</h2><p class="muted" style="margin-top:8px">${esc(sub || 'Itanong sa host ang bagong link.')}</p></div>`; }
@@ -118,8 +120,10 @@
           <button class="rv-opt no" id="rv-no" aria-pressed="${S.going === false}"><span class="em" aria-hidden="true">🙏</span>Hindi makakarating</button></div></div>
       <div class="rv-sec" id="rv-cnt" ${S.going === true ? '' : 'hidden'}><p class="rv-q" id="rv-q3">Ilan kayong pupunta? <small class="muted">(kasama ka na)</small></p>
         <div class="rv-count" role="group" aria-labelledby="rv-q3"><button class="rv-step" id="rv-minus" aria-label="Bawasan">−</button>
-          <div class="rv-num" aria-live="polite"><span id="rv-n">${S.count}</span><small>${S.count === 1 ? 'tao' : 'tao'}</small></div>
-          <button class="rv-step" id="rv-plus" aria-label="Dagdagan">+</button></div></div>
+          <div class="rv-num" aria-live="polite"><span id="rv-n">${S.count}</span><small>tao</small></div>
+          <button class="rv-step" id="rv-plus" aria-label="Dagdagan">+</button></div>
+        <div id="rv-guests"></div>
+        <p class="rv-note">Para sa attendance ito, at puwedeng gamitin ang mga pangalan sa raffle.</p></div>
       <button class="rv-send" id="rv-send">I-send ang RSVP</button>
       <p class="rv-err" id="rv-err" role="alert"></p>
     </section>
@@ -136,17 +140,32 @@
     $('#rv-cnt').hidden = v !== true; $('#rv-err').textContent = ''; check();
     try { navigator.vibrate && navigator.vibrate(15); } catch (e) { }
   }
-  function setCount(n) { S.count = Math.max(1, Math.min(20, n)); $('#rv-n').textContent = S.count; $('#rv-minus').disabled = S.count <= 1; $('#rv-plus').disabled = S.count >= 20; }
+  function setCount(n) {
+    S.count = Math.max(1, Math.min(20, n)); $('#rv-n').textContent = S.count; $('#rv-minus').disabled = S.count <= 1; $('#rv-plus').disabled = S.count >= 20;
+    guestFields();
+  }
+  // One name field for every companion (count − 1), so each person is counted and can join the raffle
+  function guestFields() {
+    const box = $('#rv-guests'); if (!box) return;
+    const need = S.count - 1;
+    S.guests = S.guests.slice(0, need); while (S.guests.length < need) S.guests.push('');
+    if (box.querySelectorAll('.rv-guest').length === need && (need > 0) === !!box.firstChild) return;
+    box.innerHTML = need ? `<p class="rv-q" style="margin-top:16px">Mga pangalan ng kasama mo</p>${S.guests.map((g, i) => `<input class="rv-name rv-guest" data-i="${i}" maxlength="40" placeholder="Kasama ${i + 1}" aria-label="Pangalan ng kasama ${i + 1}" value="${esc(g)}">`).join('')}` : '';
+    box.querySelectorAll('.rv-guest').forEach(inp => { inp.oninput = () => { S.guests[+inp.dataset.i] = inp.value; $('#rv-err').textContent = ''; }; });
+  }
   function check() { $('#rv-send').disabled = S.sending; if ($('#rv-minus')) setCount(S.count); }
   async function send() {
     const name = S.name.replace(/\s+/g, ' ').trim().slice(0, 40), err = $('#rv-err');
     if (!name) { err.textContent = 'Ilagay muna ang pangalan mo'; $('#rv-name').focus(); return; }
     if (S.going === null) { err.textContent = 'Pumili: pupunta ka ba o hindi?'; return; }
+    const guests = S.going ? S.guests.slice(0, S.count - 1).map(g => g.replace(/\s+/g, ' ').trim().slice(0, 40)) : [];
+    const empty = guests.findIndex(g => !g);
+    if (empty >= 0) { err.textContent = `Ilagay ang pangalan ng kasama ${empty + 1}`; const f = document.querySelector(`.rv-guest[data-i="${empty}"]`); f && f.focus(); return; }
     S.sending = true; check(); $('#rv-send').textContent = 'Sine-send…';
     try {
-      await db.collection('bv_rsvp').doc(id).collection('replies').add({ name, going: S.going, count: S.going ? S.count : 1, at: firebase.firestore.FieldValue.serverTimestamp() });
-      store.set('bv_rsvp_' + id, { name, going: S.going, count: S.going ? S.count : 1 });
-      done({ name, going: S.going, count: S.count });
+      await db.collection('bv_rsvp').doc(id).collection('replies').add({ name, going: S.going, count: S.going ? S.count : 1, guests, at: firebase.firestore.FieldValue.serverTimestamp() });
+      store.set('bv_rsvp_' + id, { name, going: S.going, count: S.going ? S.count : 1, guests });
+      done({ name, going: S.going, count: S.going ? S.count : 1, guests });
     } catch (e) {
       S.sending = false; check(); $('#rv-send').textContent = 'I-send ang RSVP';
       err.textContent = 'Hindi na-send. Check ang internet at subukan ulit.';
@@ -156,9 +175,9 @@
     main.innerHTML = flags + hero() + `<section class="rv-card rv-done" aria-live="polite">
       <div class="big" aria-hidden="true">${a.going ? '🎉' : '💌'}</div>
       <h2>${a.going ? 'Kita-kits!' : 'Salamat sa pagsabi!'}</h2>
-      <p>${a.going ? `Naka-RSVP na si <b>${esc(a.name)}</b>${a.count > 1 ? ` at ${a.count - 1} pa` : ''}.` : `Na-send na ang sagot ni <b>${esc(a.name)}</b>. Sana sa susunod!`}</p>
+      <p>${a.going ? `Naka-RSVP na si <b>${esc(a.name)}</b>${(a.guests || []).length ? `, kasama sina ${a.guests.map(esc).join(', ')}` : a.count > 1 ? ` at ${a.count - 1} pa` : ''}.` : `Na-send na ang sagot ni <b>${esc(a.name)}</b>. Sana sa susunod!`}</p>
       <button class="rv-again" id="rv-again">Palitan ang sagot</button></section>`;
-    $('#rv-again').onclick = () => { S.name = a.name; S.going = a.going; S.count = a.count || 1; S.sending = false; form(); };
+    $('#rv-again').onclick = () => { S.name = a.name; S.going = a.going; S.count = a.count || 1; S.guests = (a.guests || []).slice(); S.sending = false; form(); };
   }
 
   let db;
