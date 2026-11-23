@@ -1,11 +1,11 @@
 # Premium setup — PayMongo (GCash · Maya · Card)
 
-**Plans:** ₱49 for 30 days, or ₱149 lifetime. Both are tied to the buyer's Google account, with no auto-charge. Buying 30 days again adds 30 days to the time left; a 30-day buyer can upgrade to lifetime; a lifetime owner can't be charged again (the Worker refuses). Users **must sign in with Google** to pay. Premium works on every device they sign in on, and offline at the venue until its end date.
+**Plans:** ₱59 for 30 days, or ₱189 lifetime. Both are tied to the buyer's Google account, with no auto-charge. Buying 30 days again adds 30 days to the time left; a 30-day buyer can upgrade to lifetime; a lifetime owner can't be charged again (the Worker refuses). Users **must sign in with Google** to pay. Premium works on every device they sign in on, and offline at the venue until its end date.
 
 **3-day free Premium:** when 1 Google account that has never used Bida-Vibe signs in through someone's link (`?ref=<uid>`, from the Premium page / Account → Share link ko, or the credit on the guest videoke page), both get 3 days of full Premium, once per Gmail. Enforced by firestore.rules (`bv_users`, `bv_trials`, `bv_who`); works without the Worker or PayMongo. The Worker's old `/referral` route is no longer used by the app.
 
 ```
-Buyer signs in with Google → picks "30 days · ₱49" or "Lifetime · ₱149"
+Buyer signs in with Google → picks "30 days · ₱59" or "Lifetime · ₱189"
   → app asks the Worker for a checkout for that plan (only the plan name is sent, never a price)
   → Worker creates a PayMongo Checkout Session (price + secret key stay on the Worker)
   → buyer pays with GCash / Maya / card on PayMongo's page
@@ -25,6 +25,31 @@ To change the admin: hash the new Gmail (lowercase) with SHA-256 and replace the
 
 *(Menu names checked against Cloudflare's and PayMongo's docs on 2026-11-15. If a label looks different, the screenshot tells me where things moved.)*
 
+## HitPay (use this while PayMongo sign-ups are paused)
+The Worker uses **HitPay** automatically when the secret `HITPAY_API_KEY` is set; otherwise it uses PayMongo. Fees (check their pricing page): GCash about 2.3%, cards 3% + ₱15, no monthly fee.
+
+**A. Open the HitPay account (you, not in chat)**
+1. Go to **hitpayapp.com** → choose **Philippines** → **Sign up**.
+2. Business type **Sole proprietorship**. Have ready: **DTI certificate**, **BIR Form 2303** (if you have it), a **valid government ID**, and the **bank account** for payouts. They also do a selfie / liveness check.
+3. Submit and wait for approval (HitPay says same day to a few business days).
+
+**B. Test first with the HitPay sandbox (free, fake money)**
+1. Create a separate sandbox account at **dashboard.sandbox.hit-pay.com**.
+2. Sandbox dashboard → **API Keys** (under Settings or Developers) → copy the API key.
+3. Do the Cloudflare part (section 3 below), then in the Worker → **Settings → Variables and Secrets** add:
+   - Secret **`HITPAY_API_KEY`** = the sandbox API key
+   - Text **`HITPAY_SANDBOX`** = `1`
+4. Sandbox dashboard → **Developers → Webhook Endpoints → New Webhook**: name `Bida-Vibe`, URL `https://bida-pay.<you>.workers.dev/webhook/hitpay`, event **`payment_request.completed`** → Save. Open the webhook and copy its **salt** (not the API-key salt).
+5. Worker → add Secret **`HITPAY_SALT`** = that salt → **Deploy**.
+6. Send the Worker URL to set `BIDA_CONFIG.workerUrl`. The Premium page then shows Piliin instead of Coming soon. Pay ₱59 with a sandbox test method and check Premium unlocks.
+
+**C. Go live**
+1. In the **live** HitPay dashboard, copy the live API key and create the same webhook (`/webhook/hitpay`, `payment_request.completed`).
+2. Worker: replace `HITPAY_API_KEY` with the live key, replace `HITPAY_SALT` with the live webhook's salt, and **delete `HITPAY_SANDBOX`** → Deploy.
+3. Make one real ₱59 payment with your own Gmail to confirm, then you're open.
+
+How it's protected: prices are set in the Worker (₱59 / ₱189), the webhook is checked with HMAC-SHA256 (`Hitpay-Signature` + salt), the amount and currency (PHP) must match the plan saved at checkout, and each HitPay payment id unlocks only once.
+
 ## 2. PayMongo
 1. Sign up at **dashboard.paymongo.com**. Test keys work right away, before any approval.
 2. **Settings → Product Settings → Developers**: copy the **test secret key** (`sk_test_…`). Never put it in the app's code.
@@ -42,8 +67,8 @@ To change the admin: hash the new Gmail (lowercase) with SHA-256 and replace the
    | `FIREBASE_PROJECT_ID` | `bidavibe` |
    | `APP_URL` | `https://bida.vows-and-petals.com/` (keep the trailing `/`) |
    | `ALLOWED_ORIGINS` | `https://bida.vows-and-petals.com,https://campingchairph.github.io,http://localhost:8102` |
-   | `PRICE_MONTH_CENTAVOS` | `4900` (₱49.00 for 30 days; optional, this is the default) |
-   | `PRICE_LIFE_CENTAVOS` | `14900` (₱149.00 lifetime; optional, this is the default) |
+   | `PRICE_MONTH_CENTAVOS` | `5900` (₱59.00 for 30 days; optional, this is the default) |
+   | `PRICE_LIFE_CENTAVOS` | `18900` (₱189.00 lifetime; optional, this is the default) |
 
    If you had added `PASS_DAYS` or `PRICE_CENTAVOS` before, you can delete them: they aren't used anymore.
 

@@ -15,7 +15,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="bida.css?v=20261119f">
+<link rel="stylesheet" href="bida.css?v=20261122b">
 <style>
   body { background: var(--cream); }
   .lg { max-width: 760px; margin: 0 auto; padding: 18px 16px 70px; font: 600 15.5px/1.65 var(--f); color: var(--ink); }
@@ -46,7 +46,7 @@
     <a href="#terms">Terms of Use</a><a href="#privacy">Privacy Policy</a><a href="#refunds">Refunds</a><a href="#youtube">YouTube and music</a><a href="#copyright">Copyright and takedowns</a><a href="#safety">Game safety</a>
   </nav>
   <div class="lg-short"><b>In short (Taglish)</b>
-    Libre gamitin ang Bida-Vibe; ang Premium ay ₱49 para sa 30 days o ₱149 lifetime, sa Google account mo, walang auto-charge. Ang event data mo (plan, card, sariling sounds at music files) ay nasa device mo lang. Ang mga videos at kanta ay galing sa YouTube, hindi namin pag-aari. Ang pangalan at selfie ng mga bisita sa videoke link ay pansamantala lang at nabubura. Laruin ang mga games nang ligtas. Para sa refunds: double charge o bayad na hindi nag-unlock lang. Kung may tanong, i-email kami.</div>
+    Libre gamitin ang Bida-Vibe; ang Premium ay ₱59 para sa 30 days o ₱189 lifetime, sa Google account mo, walang auto-charge. Ang event data mo (plan, card, sariling sounds at music files) ay nasa device mo lang. Ang mga videos at kanta ay galing sa YouTube, hindi namin pag-aari. Ang pangalan at selfie ng mga bisita sa videoke link ay pansamantala lang at nabubura. Laruin ang mga games nang ligtas. Para sa refunds: double charge o bayad na hindi nag-unlock lang. Kung may tanong, i-email kami.</div>
 
   <!-- ================= TERMS ================= -->
   <h2 id="terms">Terms of Use</h2>
@@ -59,7 +59,7 @@
   </ul>
 
   <h3>2. What Bida-Vibe is</h3>
-  <p>Bida-Vibe is a party-hosting tool: an activity planner, invitation cards, party games and game tools, sound pads, a music player, a videoke screen and a phone remote. Features may change, be added or be removed. We try to keep Bida-Vibe working, but it is provided "as is" and may sometimes be unavailable, for example when YouTube, Google, Cloudflare, PayMongo or GitHub have problems.</p>
+  <p>Bida-Vibe is a party-hosting tool: an activity planner, invitation cards, party games and game tools, sound pads, a music player, a videoke screen and a phone remote. Features may change, be added or be removed. We try to keep Bida-Vibe working, but it is provided "as is" and may sometimes be unavailable, for example when YouTube, Google, Cloudflare, our payment provider or GitHub have problems.</p>
 
   <h3>3. Your account</h3>
   <ul>
@@ -71,11 +71,11 @@
   <h3>4. Premium</h3>
   <ul>
     <li><b>Payments aren't open yet.</b> Right now no money is collected; Premium is available only through the 3-day free trial. These terms apply once payments open.</li>
-    <li>Premium has two plans: <b>₱49 for 30 days</b> or <b>₱149 lifetime</b>. Each is a single payment. There is no subscription and no automatic charge.</li>
+    <li>Premium has two plans: <b>₱59 for 30 days</b> or <b>₱189 lifetime</b>. Each is a single payment. There is no subscription and no automatic charge.</li>
     <li>30 days: buying it again adds 30 days to the time you have left. When it ends, the app goes back to the free version; nothing is charged.</li>
     <li>Lifetime ("for good") means for as long as Bida-Vibe is operated. If we ever have to shut Bida-Vibe down, we will announce it on the app at least 30 days before. You can upgrade from 30 days to lifetime by paying the lifetime price.</li>
     <li>3-day free Premium: when 1 Google account that has never used Bida-Vibe signs in through your link, <b>you</b> (the one who shared) can start 3 days of full Premium whenever you're ready. The friend who joined gets their own only by sharing their own link. Each Google account can get it only once. After 3 days the app goes back to the free version; nothing is charged. We may end trials earned with fake or duplicate accounts.</li>
-    <li>Payments are processed by PayMongo (GCash, Maya, cards). We never receive or store your card number, GCash or Maya login, or PIN.</li>
+    <li>Payments are processed by our payment provider, HitPay or PayMongo (GCash, Maya, cards). We never receive or store your card number, GCash or Maya login, or PIN.</li>
     <li>Prices are checked on our server. A price shown in an old or modified copy of the page is not an offer.</li>
     <li>Refunds follow the <a href="#refunds">Refund Policy</a>.</li>
   </ul>
@@ -139,7 +139,7 @@
     <thead><tr><th>What</th><th>Where it's kept</th><th>Why</th><th>How long</th></tr></thead>
     <tbody>
       <tr><td>Google account basics when you sign in: name, email, account ID</td><td>Google Firebase Authentication</td><td>To sign you in and tie Premium to your account</td><td>Until you ask us to delete your account</td></tr>
-      <tr><td>Premium record: account ID, email, payment date, amount, payment method type (for example "gcash"), and PayMongo session ID</td><td>Our payment server (Cloudflare)</td><td>To unlock Premium, prevent double charges, and handle refunds</td><td>As long as Premium is active, plus what tax and accounting law requires</td></tr>
+      <tr><td>Premium record: account ID, email, payment date, amount, payment method type (for example "gcash"), and the payment provider's payment ID</td><td>Our payment server (Cloudflare)</td><td>To unlock Premium, prevent double charges, and handle refunds</td><td>As long as Premium is active, plus what tax and accounting law requires</td></tr>
       <tr><td>Referral record: your account ID, who invited you (their account ID), when you first signed in, a random device code, and your 3-day trial dates</td><td>Google Firebase (Firestore)</td><td>So the 3-day free Premium is given only once per account. Only the app owner can see who invited whom.</td><td>As long as your account exists, or until you ask us to delete your account</td></tr>
       <tr><td>Your email and name, for checking referral abuse</td><td>Google Firebase (Firestore), visible only to the app owner</td><td>To spot fake or duplicate accounts</td><td>Deleted automatically about 93 days after your first sign-in</td></tr>
       <tr><td>Your event data: plan, card, scores, raffle names, sound pads, music files, card background, settings</td><td><b>Only your browser</b> (localStorage and IndexedDB on your device)</td><td>To run the app</td><td>Until you delete it or clear your browser data</td></tr>
@@ -152,7 +152,7 @@
   <ul>
     <li><b>Microphone:</b> the auto-fade feature listens only to measure loudness on your device. Audio is never recorded, saved or sent anywhere.</li>
     <li><b>Camera:</b> used only while you take a selfie. Only the single small photo you choose to send is shared, as described above.</li>
-    <li><b>Payment details:</b> handled entirely by PayMongo.</li>
+    <li><b>Payment details:</b> handled entirely by our payment provider (HitPay or PayMongo).</li>
     <li>We don't sell your data, show ads, or use advertising trackers.</li>
   </ul>
 
@@ -161,7 +161,7 @@
   <ul>
     <li><b>Google Firebase:</b> sign-in and the temporary guest and remote data.</li>
     <li><b>Cloudflare:</b> our payment server.</li>
-    <li><b>PayMongo:</b> payments.</li>
+    <li><b>HitPay or PayMongo:</b> payments.</li>
     <li><b>GitHub Pages:</b> hosting the app, which keeps standard web server logs.</li>
     <li><b>YouTube and Google:</b> the video player (see below).</li>
     <li><b>Spotify:</b> only if you connect it.</li>
@@ -194,13 +194,13 @@
   <!-- ================= REFUNDS ================= -->
   <h2 id="refunds">Refund Policy</h2>
   <p class="note"><b>Payments aren't open yet, so no money is collected and there's nothing to refund.</b> This policy applies once paid Premium opens.</p>
-  <p>Premium is a digital purchase (₱49 for 30 days or ₱149 lifetime). It unlocks right after payment, so <b>we don't give refunds once Premium has unlocked on your account</b>, except in these cases:</p>
+  <p>Premium is a digital purchase (₱59 for 30 days or ₱189 lifetime). It unlocks right after payment, so <b>we don't give refunds once Premium has unlocked on your account</b>, except in these cases:</p>
   <ul>
     <li><b>Double or duplicate charge:</b> you were charged more than once for Premium. We refund the extra charges.</li>
     <li><b>Paid but not unlocked:</b> your payment went through but Premium didn't unlock within 24 hours. Email us. We'll unlock it, or refund you if we can't.</li>
     <li><b>Wrong amount:</b> you were charged more than the price of the plan you picked. We refund the difference.</li>
   </ul>
-  <p>To ask, email <a href="mailto:morphiicreate@gmail.com">morphiicreate@gmail.com</a> within 30 days of the charge with the Google email you used and the PayMongo receipt. Approved refunds go back through PayMongo to the original payment method; how long that takes depends on your bank or e-wallet. This policy doesn't affect any rights you have under Philippine consumer law.</p>
+  <p>To ask, email <a href="mailto:morphiicreate@gmail.com">morphiicreate@gmail.com</a> within 30 days of the charge with the Google email you used and the payment receipt. Approved refunds go back through the payment provider to the original payment method; how long that takes depends on your bank or e-wallet. This policy doesn't affect any rights you have under Philippine consumer law.</p>
 
   <!-- ================= YOUTUBE ================= -->
   <h2 id="youtube">YouTube and music</h2>

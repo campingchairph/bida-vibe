@@ -9,7 +9,7 @@
 /* ---------- Config (edit before launch) ---------- */
 const BIDA_CONFIG = {
   // Premium plans (display only: the Worker sets the real prices). Both tied to the Google account, no auto-charge.
-  plans: { month: '₱49', life: '₱149' },
+  plans: { month: '₱59', life: '₱189' },
   // Trust details shown on the Premium page. Fill in when you have them (leave '' to hide).
   about: { dti: '', facebook: '' },
   // Payments (see PAYMENTS.md): URL of the deployed Cloudflare Worker, e.g. 'https://bida-pay.yourname.workers.dev'
@@ -80,7 +80,9 @@ function defaultState() {
     card: null,       // invitation card: { theme, size, intro, title, sub, date, time, venue, msg, rsvp }
     vk: null,         // videoke: { queue, mine, score, lastSinger, room }
     view: 'host',     // 'host' = everything · 'tv' = the audience screen (Games + Videoke only)
-    remote: null      // host remote link: { id, owner, exp }
+    remote: null,     // host remote link: { id, owner, exp }
+    quiz: null,       // running quiz/buzzer game: { id, owner, exp }
+    rsvp: null        // guest RSVP link: { id, owner, exp }
   };
 }
 function saveState() {
@@ -134,6 +136,10 @@ function loadState() {
   const tr = BIDA.trial;
   BIDA.trial = tr && typeof tr.uid === 'string' ? (tr.none ? { uid: tr.uid.slice(0, 128), none: true } : { uid: tr.uid.slice(0, 128), start: +tr.start || 0, revoked: tr.revoked === true }) : null;
   BIDA.srvNow = +BIDA.srvNow || 0;
+  const qz = BIDA.quiz;
+  BIDA.quiz = qz && /^[A-Za-z0-9]{24}$/.test(qz.id) && typeof qz.owner === 'string' && qz.exp > Date.now() ? { id: qz.id, owner: qz.owner.slice(0, 128), exp: +qz.exp } : null;
+  const rv = BIDA.rsvp;
+  BIDA.rsvp = rv && /^[A-Za-z0-9]{24}$/.test(rv.id) && typeof rv.owner === 'string' && rv.exp > Date.now() ? { id: rv.id, owner: rv.owner.slice(0, 128), exp: +rv.exp } : null;
   const tv = BIDA.trialVia;
   BIDA.trialVia = tv && typeof tv.uid === 'string' && /^[A-Za-z0-9]{10,128}$/.test(tv.via || '') ? { uid: tv.uid.slice(0, 128), via: tv.via } : null;      // older users who already set a date skip the welcome
   if (!BIDA.program.length) buildProgram(BIDA.event.type);
@@ -1404,6 +1410,7 @@ function renderGames() {
       <button onclick="diceSetup()"><span class="tr-ic" style="background:#fff">🎲</span><span class="tr-l">Dice</span></button>
       <button onclick="colorSetup()"><span class="tr-ic" style="background:var(--leaf)">🎨</span><span class="tr-l">Kulay</span></button>
       <button onclick="henyoSetup()"><span class="tr-ic" style="background:var(--chili-soft)">🧠</span><span class="tr-l">Henyo</span></button>
+      <button onclick="quizSetup()" aria-label="Quiz at buzzer"><span class="tr-ic" style="background:var(--gold)">🔔</span><span class="tr-l">Quiz</span></button>
     </div>
     <div class="game-filters">${GAME_FILTERS.map(([id, l]) => `<button class="chip ${gameFilter === id ? 'on' : ''}" onclick="setGameFilter('${id}')">${l}</button>`).join('')}</div>
     <div class="game-grid">${list.map(g => `
@@ -3389,6 +3396,100 @@ async function vkShareRoom() {
   try { if (navigator.share) { await navigator.share({ title: 'Bida-Vibe Videoke', text, url }); return; } } catch (e) { if (e.name === 'AbortError') return; }
   try { await navigator.clipboard.writeText(url); toast('Na-copy na. I-paste mo sa GC.'); } catch (e) { askText("Copy mo 'tong link", url, 600); }
 }
+/* ---- RSVP ----
+   One link per event: guests open rsvp.html?r=<24 random chars>, type their name, say if they're coming and how many.
+   Firestore bv_rsvp/{id} holds the event details (only while open); replies/{auto} can only be ADDED by guests,
+   and only the host can read them. The host's list lives behind the RSVP icon in the header. */
+const RSVP = { unsub: null, list: [] };
+function rsvpValid() { const r = BIDA.rsvp; return !!(r && AUTH.user && r.owner === AUTH.user.uid && r.exp > Date.now()); }
+function rsvpUrl() { return new URL('rsvp.html?r=' + BIDA.rsvp.id, location.href).href; }
+function rsvpDetails() {
+  const e = BIDA.event;
+  return { title: String(e.name || eventType().label).slice(0, 90), date: /^\d{4}-\d{2}-\d{2}$/.test(e.date || '') ? e.date : '', time: /^\d{2}:\d{2}$/.test(e.start || '') ? e.start : '',
+    venue: String(e.venue || '').slice(0, 90), host: String((BIDA.card && BIDA.card.sub) || '').slice(0, 60) };
+}
+// One row per guest name (the latest answer wins), going first
+function rsvpRows() {
+  const by = new Map();
+  RSVP.list.forEach(r => { const k = r.name.toLowerCase().replace(/\s+/g, ' ').trim(); const o = by.get(k); if (!o || r.at >= o.at) by.set(k, r); });
+  return [...by.values()].sort((a, b) => (b.going - a.going) || a.name.localeCompare(b.name));
+}
+function rsvpBadge() {
+  const n = $('#rsvp-n'); if (!n) return;
+  const go = rsvpRows().filter(r => r.going).length; n.hidden = !go; n.textContent = go > 99 ? '99+' : go;
+}
+function rsvpListen() {
+  RSVP.unsub?.(); RSVP.unsub = null; RSVP.list = [];
+  const db = vkFs(); if (!db || !rsvpValid()) { rsvpBadge(); return; }
+  RSVP.unsub = db.collection('bv_rsvp').doc(BIDA.rsvp.id).collection('replies').onSnapshot(snap => {
+    RSVP.list = snap.docs.map(d => { const x = d.data() || {}; return { id: d.id, name: String(x.name || '').slice(0, 40), going: x.going === true, count: clamp(parseInt(x.count, 10) || 1, 1, 20), at: x.at && x.at.toMillis ? x.at.toMillis() : 0 }; })
+      .filter(r => r.name);
+    rsvpBadge();
+    if (!$('#sheet-wrap').hidden && $('#sheet [data-rsvp]')) rsvpSheet(true);
+  }, () => { });
+}
+async function rsvpSheet(refresh) {
+  const on = rsvpValid(), rows = rsvpRows(), going = rows.filter(r => r.going), heads = going.reduce((a, r) => a + r.count, 0);
+  if (on && !refresh) rsvpSync();
+  openSheet(`<div class="sheet-head" data-rsvp><h3>RSVP</h3><button class="icon-btn" onclick="closeSheet()" aria-label="Close">${ic('x')}</button></div>
+    ${on ? `<div class="rsvp-share">
+        <button class="btn btn--magenta" onclick="rsvpShare()">${ic('share')}Share RSVP link</button>
+        <button class="btn btn--ghost" onclick="rsvpCopy()">Copy link</button></div>
+      <div class="rsvp-stats"><span><b>${going.length}</b>Pupunta</span><span><b>${rows.length - going.length}</b>Hindi</span><span><b>${heads}</b>Lahat ng tao</span></div>
+      ${rows.length ? `<ul class="rsvp-list">${rows.map(r => `<li class="${r.going ? 'yes' : 'no'}"><span><b>${esc(r.name)}</b>${r.going && r.count > 1 ? ` <small>(${r.count})</small>` : ''}</span>
+          <span class="rsvp-st">${r.going ? '✓ Pupunta' : '✗ Hindi'}</span>
+          <button class="icon-btn icon-btn--plain" onclick="rsvpDel('${r.id}')" aria-label="Tanggalin si ${esc(r.name)}">${ic('x')}</button></li>`).join('')}</ul>` : '<p class="muted" style="margin-top:12px">Wala pang sumasagot. I-share ang link sa GC.</p>'}
+      ${going.length ? `<button class="btn btn--gold btn--block" style="margin-top:12px" onclick="rsvpToRaffle()">${ic('play')}I-raffle ang mga pupunta</button>` : ''}
+      <button class="linkish" style="margin-top:14px" onclick="rsvpStop()">Isara ang RSVP link</button>`
+    : `<p class="muted">Gumawa ng link para sa ${esc(BIDA.event.name || eventType().label)}. I-share sa GC: pangalan lang, pupunta o hindi, at ilan sila.</p>
+      <button class="btn btn--magenta btn--block" style="margin-top:12px" onclick="rsvpStart()">${ic('plus')}${AUTH.user ? 'Gumawa ng RSVP link' : 'Sign in para maka-gawa'}</button>`}`);
+}
+async function rsvpStart() {
+  if (!authReady()) { toast('Hindi pa ready ang sign-in'); return; }
+  if (!AUTH.user) { await signIn(); if (!AUTH.user) return; }
+  const db = vkFs(); if (!db) { toast('Hindi ma-load. I-refresh mo.'); return; }
+  const abc = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+  const id = [...crypto.getRandomValues(new Uint8Array(24))].map(b => abc[b % abc.length]).join('');
+  const d = rsvpDetails(), ev = d.date ? Date.parse(d.date + 'T00:00') : 0;
+  const exp = Math.min(Date.now() + 170 * 864e5, Math.max(Date.now() + 2 * 864e5, ev ? ev + 3 * 864e5 : Date.now() + 60 * 864e5));   // open until a few days after the event
+  try {
+    await db.collection('bv_rsvp').doc(id).set({ owner: AUTH.user.uid, open: true, expires: firebase.firestore.Timestamp.fromMillis(exp), ...d, updated: firebase.firestore.FieldValue.serverTimestamp() });
+  } catch (e) { toast(/permission/i.test(e.message) ? 'I-publish muna ang bagong Firestore rules' : 'Hindi nagawa. Try ulit.'); return; }
+  BIDA.rsvp = { id, owner: AUTH.user.uid, exp }; saveState();
+  rsvpListen(); rsvpSheet(true); toast('Ready na ang RSVP link!');
+}
+// Keep the guest page showing the latest name, date, time and venue
+function rsvpSync() {
+  const db = vkFs(); if (!db || !rsvpValid()) return;
+  db.collection('bv_rsvp').doc(BIDA.rsvp.id).update({ ...rsvpDetails(), updated: firebase.firestore.FieldValue.serverTimestamp() }).catch(() => { });
+}
+async function rsvpShare() {
+  if (!rsvpValid()) return; rsvpSync();
+  const url = rsvpUrl(), text = `Pupunta ka ba sa ${BIDA.event.name || eventType().label}? I-tap para mag-RSVP:`;
+  try { if (navigator.share) { await navigator.share({ title: 'RSVP', text, url }); return; } } catch (e) { if (e.name === 'AbortError') return; }
+  rsvpCopy();
+}
+async function rsvpCopy() {
+  if (!rsvpValid()) return;
+  try { await navigator.clipboard.writeText(rsvpUrl()); toast('Na-copy na. I-paste mo sa GC.'); } catch (e) { askText("Copy mo 'tong link", rsvpUrl(), 600); }
+}
+async function rsvpDel(id) {
+  if (!rsvpValid() || !/^[A-Za-z0-9]{10,40}$/.test(id)) return;
+  if (!await askConfirm('Tanggalin ang sagot na ito?', 'Tanggalin')) return;
+  vkFs().collection('bv_rsvp').doc(BIDA.rsvp.id).collection('replies').doc(id).delete().catch(() => toast('Hindi natanggal'));
+}
+// Everyone coming goes into the raffle list (one entry per name)
+function rsvpToRaffle() {
+  const names = rsvpRows().filter(r => r.going).map(r => r.name.slice(0, 30));
+  if (!names.length) return;
+  const t = toolsState(); t.names = names.slice(0, 300); t.picked = []; saveState();
+  closeSheet(); raffleShow(); toast(`${names.length} names sa raffle`);
+}
+async function rsvpStop() {
+  if (!await askConfirm('Isara ang RSVP link? Hindi na makakasagot ang guests, at mabubura ang listahan.', 'Isara')) return;
+  const db = vkFs(); if (db && rsvpValid()) db.collection('bv_rsvp').doc(BIDA.rsvp.id).delete().catch(() => { });
+  RSVP.unsub?.(); RSVP.unsub = null; RSVP.list = []; BIDA.rsvp = null; saveState(); rsvpBadge(); closeSheet(); toast('Sarado na ang RSVP');
+}
 /* ---- QR code for the link (scan from the TV or from the host's phone) ----
    qrcode-generator is loaded only when needed, pinned with SRI like the Firebase scripts. */
 const QR_SRC = 'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js';
@@ -3749,6 +3850,7 @@ function toolsState() {
   BIDA.tools = {
     names: (Array.isArray(t.names) ? t.names : []).map(n => String(n).replace(/\s+/g, ' ').trim().slice(0, 30)).filter(Boolean).slice(0, 300),
     rmode: t.rmode === 'shuffle' ? 'shuffle' : 'wheel', remove: t.remove !== false,
+    picked: (Array.isArray(t.picked) ? t.picked : []).map(n => String(n).replace(/\s+/g, ' ').trim().slice(0, 30)).filter(Boolean).slice(0, 300),
     dice: { n: clamp(parseInt(d.n, 10) || 2, 1, 6), kind: d.kind === 'color' ? 'color' : 'num' },
     colors: (Array.isArray(t.colors) ? t.colors : [0, 1, 2, 3, 4, 5]).filter(i => Number.isInteger(i) && TOOL_COLORS[i]).slice(0, TOOL_COLORS.length),
     timer: clamp(parseInt(t.timer, 10) || 60, 3, 5999),
@@ -3784,7 +3886,7 @@ function tlClose() {
   rmtPublish();
 }
 function tlFull() { const s = $('#tl-stage'); (s.requestFullscreen ? s.requestFullscreen() : Promise.reject()).catch(() => toast("Walang full screen sa browser na 'to")); }
-function tlSettings() { if (TL.kind === 'raffle') raffleSetup(); else if (TL.kind === 'dice') diceSetup(); else if (TL.kind === 'color') colorSetup(); else if (TL.kind === 'henyo') henyoSetup(); }
+function tlSettings() { if (TL.kind === 'quiz') { toast('Gamitin ang Buzzer / Sagot sa baba'); return; } if (TL.kind === 'raffle') raffleSetup(); else if (TL.kind === 'dice') diceSetup(); else if (TL.kind === 'color') colorSetup(); else if (TL.kind === 'henyo') henyoSetup(); }
 function tlWinner(tag, name, sub, color) {
   const conf = [...Array(40)].map((_, i) => `<i style="--x:${(i * 37) % 100};--d:${(i % 9) * .12}s;--c:${SB_COLORS[i % 6]};--r:${(i * 53) % 360}deg"></i>`).join('');
   const el = $('#tl-win');
@@ -3796,7 +3898,15 @@ function tlWinner(tag, name, sub, color) {
 }
 function tlWinClose() { $('#tl-win').hidden = true; if (TL.kind === 'raffle') raffleShow(); rmtPublish(); }
 
-/* ---- Raffle ---- */
+/* ---- Raffle ----
+   The names list is never erased. Each winner is added to "Napili" (in draw order) and can't be drawn again
+   until Napili is cleared. */
+// Names still in the draw: every name, minus one copy for each name already picked
+function rfPool(t = toolsState()) {
+  const left = t.names.slice();
+  t.picked.forEach(p => { const i = left.indexOf(p); if (i >= 0) left.splice(i, 1); });
+  return left;
+}
 function raffleSetup() {
   const t = toolsState();
   openSheet(`<div class="sheet-head"><h3>Raffle</h3><button class="icon-btn" onclick="closeSheet()" aria-label="Close">${ic('x')}</button></div>
@@ -3806,29 +3916,43 @@ function raffleSetup() {
     <div class="seg-ctrl seg-ctrl--light" role="group" style="margin-top:6px">
       <button class="${t.rmode === 'wheel' ? 'on' : ''}" onclick="raffleMode('wheel')">Roleta</button>
       <button class="${t.rmode === 'shuffle' ? 'on' : ''}" onclick="raffleMode('shuffle')">Name shuffle</button></div>
-    <label class="toggle" style="margin-top:12px"><input type="checkbox" ${t.remove ? 'checked' : ''} onchange="toolsState().remove=this.checked;saveState()">Tanggalin sa list ang nanalo</label>
+    <div class="field" style="margin-top:12px"><label for="rf-picked">Napili <small class="muted">(sunod-sunod · ${t.picked.length})</small></label>
+      <textarea class="input rf-picked" id="rf-picked" rows="4" placeholder="Dito lalabas ang mga nanalo, sunod-sunod" oninput="rafflePicked(this.value)">${esc(t.picked.join('\n'))}</textarea>
+      <div class="rf-picked-acts"><span class="muted" id="rf-left">${rfPool(t).length} pa ang puwedeng mabunot</span>
+        ${t.picked.length ? '<button class="btn btn--ghost btn--sm" onclick="raffleClearPicked()">Clear napili</button>' : ''}</div></div>
     <button class="btn btn--chili btn--block" style="margin-top:14px" onclick="closeSheet();raffleShow()">${ic('play')}Show sa TV</button>`);
+}
+function rafflePicked(v) {
+  const t = toolsState(); t.picked = v.split(/\n/).map(s => s.replace(/\s+/g, ' ').trim().slice(0, 30)).filter(Boolean).slice(0, 300); saveState();
+  const l = $('#rf-left'); if (l) l.textContent = `${rfPool(t).length} pa ang puwedeng mabunot`;
+  if (!$('#tl-stage').hidden && TL.kind === 'raffle' && !TL.busy) raffleShow();
+}
+async function raffleClearPicked() {
+  if (!await askConfirm('I-clear ang Napili? Puwede nang mabunot ulit ang lahat.', 'Clear')) return;
+  toolsState().picked = []; saveState(); raffleSetup();
+  if (!$('#tl-stage').hidden && TL.kind === 'raffle' && !TL.busy) raffleShow();
 }
 function raffleNames(v) {
   const t = toolsState(); t.names = v.split(/\n|,/).map(s => s.replace(/\s+/g, ' ').trim().slice(0, 30)).filter(Boolean).slice(0, 300); saveState();
   const c = $('#rf-count'); if (c) c.textContent = `(${t.names.length})`;
+  const l = $('#rf-left'); if (l) l.textContent = `${rfPool(t).length} pa ang puwedeng mabunot`;
   if (!$('#tl-stage').hidden && TL.kind === 'raffle' && !TL.busy) raffleShow();
 }
 function raffleMode(m) { toolsState().rmode = m; saveState(); raffleSetup(); if (!$('#tl-stage').hidden && TL.kind === 'raffle') raffleShow(); }
 function raffleShow() {
-  const t = toolsState(), n = t.names.length;
-  const empty = !n ? `<p class="tl-empty">Wala nang names. I-tap ang <b>Settings</b> para mag-add.</p>` : '';
+  const t = toolsState(), pool = rfPool(t), n = pool.length;
+  const empty = !n ? `<p class="tl-empty">${t.names.length ? 'Nabunot na lahat! I-clear ang Napili sa <b>Settings</b> para magsimula ulit.' : 'Wala pang names. I-tap ang <b>Settings</b> para mag-add.'}</p>` : '';
   const body = t.rmode === 'wheel'
     ? `<div class="rf-wheel-wrap"><canvas id="rf-wheel" width="900" height="900"></canvas><div class="rf-pointer"></div></div>`
-    : `<div class="rf-shuffle" id="rf-name">${n ? esc(t.names[0]) : '—'}</div>`;
+    : `<div class="rf-shuffle" id="rf-name">${n ? esc(pool[0]) : '—'}</div>`;
   if ($('#tl-stage').hidden || TL.kind !== 'raffle') tlOpen('raffle', 'Raffle', '');
   $('#tl-body').innerHTML = `${empty || body}<div class="tl-actions"><button class="btn btn--gold btn--lg tl-go" onclick="raffleGo()" ${n ? '' : 'disabled'}>${n === 1 ? 'Last winner!' : t.rmode === 'wheel' ? 'I-spin!' : 'Bunot na!'}</button>
-    <span class="tl-note">${n} kasali</span></div>`;
+    <span class="tl-note">${n} kasali${t.picked.length ? ` · ${t.picked.length} napili` : ''}</span></div>`;
   if (t.rmode === 'wheel' && n >= 1) raffleDraw(TL.angle);
 }
 function raffleDraw(rot) {
   const cv = $('#rf-wheel'); if (!cv) return;
-  const names = toolsState().names, n = names.length, x = cv.getContext('2d'), R = 440, c = 450, seg = Math.PI * 2 / n;
+  const names = rfPool(), n = names.length, x = cv.getContext('2d'), R = 440, c = 450, seg = Math.PI * 2 / n;
   const cols = ['#E2367A', '#F6B21B', '#0FA3A3', '#E4452B', '#3E9B4F', '#7B4FBF'];
   x.clearRect(0, 0, 900, 900);
   for (let i = 0; i < n; i++) {
@@ -3847,12 +3971,12 @@ function raffleDraw(rot) {
   x.beginPath(); x.arc(c, c, R, 0, 7); x.lineWidth = 10; x.stroke();
 }
 async function raffleGo() {
-  const t = toolsState(), names = t.names.slice(), n = names.length;
+  const t = toolsState(), names = rfPool(t), n = names.length;
   if (!$('#tl-win').hidden) { tlWinClose(); return; }               // winner on screen: this button closes it and goes back to the roleta
   if (TL.busy || !n) return;
   if (n === 1) {                                                    // one name left: no spin, just reveal the last winner
     tlWinner('Last winner is', names[0], '');
-    if (t.remove) { t.names = []; saveState(); }
+    t.picked.push(names[0]); saveState();
     return;
   }
   TL.busy = true;
@@ -3887,8 +4011,138 @@ async function raffleGo() {
   }
   if (!TL.busy) return;
   TL.busy = false;
-  tlWinner('Panalo!', names[win], n > 2 && t.remove ? `${n - 1} pa ang natitira sa raffle` : '');
-  if (t.remove) { t.names.splice(t.names.indexOf(names[win]), 1); saveState(); }
+  t.picked.push(names[win]); saveState();
+  tlWinner('Panalo!', names[win], `#${t.picked.length} na napili${n > 2 ? ` · ${n - 1} pa ang natitira` : ''}`);
+}
+
+/* ---- Quiz / buzzer game ----
+   Each player (or team) gets their own QR: the first phone that scans it owns it (firestore.rules allows one
+   seat per QR). An optional "Lahat" QR lets anyone join. Two modes:
+   - Buzzer: phones show only a big buzzer; the TV lists who pressed first (server time).
+   - Paunahan sa tamang sagot: phones type an answer + Send; answers stay hidden until the host locks in,
+     then the TV shows the first five CORRECT answers by time.
+   Ending the game deletes it, so every QR link and joined phone stops working. */
+const QZ = { mode: 'buzz', round: 0, state: 'join', slots: [], all: true, seats: {}, players: {}, hits: [], key: '', ok: {}, unsub: [], hitUnsub: null };
+const qzSlotKey = i => 'p' + (i + 1);
+function qzValid() { const q = BIDA.quiz; return !!(q && AUTH.user && q.owner === AUTH.user.uid && q.exp > Date.now()); }
+function qzUrl(slot) { return new URL(`quiz.html?q=${BIDA.quiz.id}&s=${slot}`, location.href).href; }
+function qzDoc() { return vkFs().collection('bv_quiz').doc(BIDA.quiz.id); }
+function quizSetup() {
+  if (qzValid()) { quizShow(); return; }
+  const n = QZ.slots.length || 4;
+  openSheet(`<div class="sheet-head"><h3>Quiz at buzzer</h3><button class="icon-btn" onclick="closeSheet()" aria-label="Close">${ic('x')}</button></div>
+    <span class="field-label">Uri ng laro</span>
+    <div class="seg-ctrl seg-ctrl--light" role="group" style="margin-top:6px">
+      <button class="${QZ.mode === 'buzz' ? 'on' : ''}" onclick="QZ.mode='buzz';quizSetup()">Buzzer</button>
+      <button class="${QZ.mode === 'answer' ? 'on' : ''}" onclick="QZ.mode='answer';quizSetup()">Paunahan sa tamang sagot</button></div>
+    <p class="pro-small" style="text-align:left">${QZ.mode === 'buzz' ? 'Buzzer lang ang makikita sa phone. Sa TV lalabas kung sino ang naunang pumindot.' : 'Isusulat ng players ang sagot. Nakatago muna; sa Lock in, lalabas ang unang limang tama.'}</p>
+    <div class="field" style="margin-top:10px"><label for="qz-names">Players o teams <small class="muted">(isang QR bawat isa, max 12)</small></label>
+      <textarea class="input" id="qz-names" rows="4" placeholder="Isang pangalan bawat linya&#10;hal.&#10;Team A&#10;Team B">${esc((QZ.slots.length ? QZ.slots.map(s => s.n) : ['Player 1', 'Player 2', 'Player 3', 'Player 4']).join('\n'))}</textarea></div>
+    <label class="toggle" style="margin-top:8px"><input type="checkbox" id="qz-all" ${QZ.all ? 'checked' : ''}>May QR din para sa lahat (kahit ilang sasali)</label>
+    <button class="btn btn--chili btn--block" style="margin-top:14px" onclick="quizStart()">${ic('play')}${AUTH.user ? 'Simulan ang game' : 'Sign in para magsimula'}</button>`);
+}
+async function quizStart() {
+  if (!authReady()) { toast('Hindi pa ready ang sign-in'); return; }
+  if (!AUTH.user) { await signIn(); if (!AUTH.user) return; }
+  const names = ($('#qz-names')?.value || '').split(/\n/).map(s => s.replace(/\s+/g, ' ').trim().slice(0, 24)).filter(Boolean).slice(0, 12);
+  QZ.all = !!$('#qz-all')?.checked;
+  if (!names.length && !QZ.all) { toast('Maglagay ng kahit isang player, o i-on ang QR para sa lahat'); return; }
+  QZ.slots = names.map((n, i) => ({ k: qzSlotKey(i), n }));
+  const db = vkFs(); if (!db) { toast('Hindi ma-load. I-refresh mo.'); return; }
+  const abc = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+  const id = [...crypto.getRandomValues(new Uint8Array(24))].map(b => abc[b % abc.length]).join('');
+  const exp = Date.now() + 12 * 36e5;
+  try {
+    await db.collection('bv_quiz').doc(id).set({ owner: AUTH.user.uid, open: true, expires: firebase.firestore.Timestamp.fromMillis(exp), mode: QZ.mode, round: 0, state: 'join',
+      slots: QZ.slots, all: QZ.all, updated: firebase.firestore.FieldValue.serverTimestamp() });
+  } catch (e) { toast(/permission/i.test(e.message) ? 'I-publish muna ang bagong Firestore rules' : 'Hindi nasimulan. Try ulit.'); return; }
+  BIDA.quiz = { id, owner: AUTH.user.uid, exp }; saveState();
+  Object.assign(QZ, { round: 0, state: 'join', seats: {}, players: {}, hits: [], key: '', ok: {} });
+  closeSheet(); quizListen(); quizShow();
+}
+function quizListen() {
+  QZ.unsub.forEach(u => u()); QZ.unsub = []; QZ.hitUnsub?.(); QZ.hitUnsub = null;
+  if (!qzValid()) return;
+  const d = qzDoc();
+  QZ.unsub.push(d.onSnapshot(s => {
+    if (!s.exists) return;
+    const x = s.data() || {}; Object.assign(QZ, { mode: x.mode === 'answer' ? 'answer' : 'buzz', round: x.round | 0, state: x.state || 'join', slots: Array.isArray(x.slots) ? x.slots : [], all: !!x.all });
+    quizHitsListen(); quizRender();
+  }, () => { }));
+  QZ.unsub.push(d.collection('seats').onSnapshot(s => { QZ.seats = {}; s.docs.forEach(x => { QZ.seats[x.id] = (x.data() || {}).uid; }); quizRender(); }, () => { }));
+  QZ.unsub.push(d.collection('players').onSnapshot(s => { QZ.players = {}; s.docs.forEach(x => { const p = x.data() || {}; QZ.players[x.id] = { slot: p.slot, name: String(p.name || '').slice(0, 24) }; }); quizRender(); }, () => { }));
+}
+function quizHitsListen() {
+  if (QZ.hitRound === QZ.round && QZ.hitUnsub) return;
+  QZ.hitUnsub?.(); QZ.hitRound = QZ.round; QZ.hits = [];
+  if (!QZ.round) return;
+  QZ.hitUnsub = qzDoc().collection('hits').where('round', '==', QZ.round).onSnapshot(s => {
+    QZ.hits = s.docs.map(x => { const h = x.data() || {}; return { id: x.id, uid: h.uid, slot: h.slot, ans: String(h.ans || '').slice(0, 60), at: h.at && h.at.toMillis ? h.at.toMillis() : Infinity }; })
+      .sort((a, b) => a.at - b.at);
+    quizRender();
+  }, () => { });
+}
+const qzName = h => (QZ.players[h.uid] && QZ.players[h.uid].name) || ((QZ.slots.find(s => s.k === h.slot) || {}).n) || 'Player';
+const qzNorm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+function qzCorrect(h) { if (h.id in QZ.ok) return QZ.ok[h.id]; return !!QZ.key && qzNorm(h.ans) === qzNorm(QZ.key); }
+function quizShow() {
+  if (!qzValid()) { quizSetup(); return; }
+  if ($('#tl-stage').hidden || TL.kind !== 'quiz') tlOpen('quiz', QZ.mode === 'buzz' ? 'Buzzer' : 'Paunahan sa tamang sagot', '');
+  quizRender();
+}
+function quizRender() {
+  if (TL.kind !== 'quiz' || $('#tl-stage').hidden) return;
+  const b = $('#tl-body'); if (!b) return;
+  const st = $('#tl-stage .sb-title'); if (st) st.textContent = QZ.mode === 'buzz' ? 'Buzzer' : 'Paunahan sa tamang sagot';
+  const keyFocus = document.activeElement && document.activeElement.id === 'qz-key';      // keep typing the answer key while results come in
+  const joinedAll = Object.values(QZ.players).filter(p => p.slot === 'all').length;
+  const fmt = ms => (ms / 1000).toFixed(2) + 's';
+  let main = '', acts = '';
+  if (QZ.state === 'join') {
+    main = `<h2 class="qz-h">I-scan ang QR mo para sumali</h2><div class="qz-qrs">${QZ.slots.map(s => { const uid = QZ.seats[s.k], p = uid && QZ.players[uid];
+        return `<div class="qz-qr ${uid ? 'on' : ''}"><div class="qz-code" data-qr="${s.k}"></div><b>${esc(s.n)}</b><small>${uid ? '✓ ' + esc((p && p.name) || 'Naka-join') : 'Hindi pa naka-join'}</small></div>`; }).join('')}
+      ${QZ.all ? `<div class="qz-qr qz-all"><div class="qz-code" data-qr="all"></div><b>Lahat</b><small>${joinedAll} naka-join</small></div>` : ''}</div>`;
+    acts = `<button class="btn btn--gold btn--lg" onclick="quizRound()">${ic('play')}Simulan ang round 1</button>`;
+  } else {
+    const hits = QZ.hits.filter(h => h.at !== Infinity), t0 = hits.length ? hits[0].at : 0;
+    if (QZ.state === 'live') {
+      main = `<h2 class="qz-h">Round ${QZ.round}: ${QZ.mode === 'buzz' ? 'PINDOT NA!' : 'Sumagot na!'}</h2>` + (QZ.mode === 'buzz'
+        ? `<ol class="qz-rank">${hits.slice(0, 8).map((h, i) => `<li class="${i ? '' : 'first'}"><span>${i + 1}</span><b>${esc(qzName(h))}</b><em>${i ? '+' + fmt(h.at - t0) : 'Una!'}</em></li>`).join('') || '<p class="tl-empty">Hinihintay ang unang pindot…</p>'}</ol>`
+        : `<p class="qz-count"><b>${hits.length}</b> nakasagot na</p><div class="qz-who">${hits.map(h => `<span>${esc(qzName(h))} <i>•••</i></span>`).join('')}</div>
+           <div class="qz-key"><label for="qz-key">Tamang sagot <small>(nakatago; para automatic ang check)</small></label><input class="input" id="qz-key" type="password" autocomplete="off" value="${esc(QZ.key)}" oninput="QZ.key=this.value"></div>`);
+      acts = `<button class="btn btn--chili btn--lg" onclick="quizLock()">${ic('lock')}${QZ.mode === 'buzz' ? 'Stop' : 'Lock in at ipakita'}</button>`;
+    } else {
+      if (QZ.mode === 'buzz') main = `<h2 class="qz-h">Round ${QZ.round}: sino ang nauna?</h2><ol class="qz-rank big">${hits.slice(0, 5).map((h, i) => `<li class="${i ? '' : 'first'}"><span>${i + 1}</span><b>${esc(qzName(h))}</b><em>${i ? '+' + fmt(h.at - t0) : 'Una!'}</em></li>`).join('') || '<p class="tl-empty">Walang pumindot.</p>'}</ol>`;
+      else {
+        const right = hits.filter(qzCorrect), r0 = right.length ? right[0].at : 0;
+        main = `<h2 class="qz-h">Round ${QZ.round}: unang limang tama</h2>
+          <ol class="qz-rank big">${right.slice(0, 5).map((h, i) => `<li class="${i ? '' : 'first'}"><span>${i + 1}</span><b>${esc(qzName(h))}</b><em>${i ? '+' + fmt(h.at - r0) : 'Pinakamabilis!'}</em></li>`).join('') || '<p class="tl-empty">Wala pang tama. I-check ang mga sagot sa baba.</p>'}</ol>
+          <details class="qz-all-ans" ${right.length ? '' : 'open'}><summary>Lahat ng sagot (${hits.length})</summary><ul>${hits.map(h => `<li><b>${esc(qzName(h))}</b><span>${esc(h.ans || '—')}</span>
+            <button class="qz-ok ${qzCorrect(h) ? 'on' : ''}" onclick="quizMark('${h.id}')" aria-pressed="${qzCorrect(h)}" aria-label="Tama ba ang sagot ni ${esc(qzName(h))}">${qzCorrect(h) ? '✓ Tama' : 'Mali'}</button></li>`).join('')}</ul></details>`;
+      }
+      acts = `<button class="btn btn--gold btn--lg" onclick="quizRound()">${ic('play')}Round ${QZ.round + 1}</button>`;
+    }
+  }
+  b.innerHTML = `<div class="qz">${main}</div><div class="tl-actions">${acts}
+      <div class="qz-mode seg-ctrl" role="group"><button class="${QZ.mode === 'buzz' ? 'on' : ''}" onclick="quizMode('buzz')">Buzzer</button><button class="${QZ.mode === 'answer' ? 'on' : ''}" onclick="quizMode('answer')">Sagot</button></div>
+      <button class="btn btn--ghost btn--sm sb-light" onclick="quizEnd()">Tapusin ang game</button></div>`;
+  if (keyFocus) { const k = $('#qz-key'); if (k) { k.focus(); k.setSelectionRange(k.value.length, k.value.length); } }
+  $$('.qz-code').forEach(el => qrCanvas(qzUrl(el.dataset.qr), 300).then(c => { el.innerHTML = ''; el.appendChild(c); }).catch(() => { el.textContent = 'QR'; }));
+}
+function quizUpdate(data) { if (!qzValid()) return Promise.resolve(); return qzDoc().update({ ...data, updated: firebase.firestore.FieldValue.serverTimestamp() }).catch(() => toast('Hindi na-update. Check ang internet.')); }
+function quizRound() { QZ.ok = {}; QZ.hits = []; quizUpdate({ round: QZ.round + 1, state: 'live' }); }
+function quizLock() { quizUpdate({ state: 'locked' }); vkSfx('go'); }
+function quizMode(m) {
+  if (QZ.state === 'live') { toast('Palitan pagkatapos ng round'); return; }
+  if (m === QZ.mode) return; quizUpdate({ mode: m });
+  const tl = $('#tl-stage .sb-title'); if (tl) tl.textContent = m === 'buzz' ? 'Buzzer' : 'Paunahan sa tamang sagot';
+}
+function quizMark(hid) { const h = QZ.hits.find(x => x.id === hid); if (!h) return; QZ.ok[hid] = !qzCorrect(h); quizRender(); }
+async function quizEnd() {
+  if (!await askConfirm('Tapusin ang game? Hindi na gagana ang mga QR at phones na naka-join.', 'Tapusin')) return;
+  if (qzValid()) qzDoc().delete().catch(() => { });
+  QZ.unsub.forEach(u => u()); QZ.unsub = []; QZ.hitUnsub?.(); QZ.hitUnsub = null;
+  BIDA.quiz = null; saveState(); tlClose(); toast('Tapos na ang game');
 }
 
 /* ---- Dice ---- */
@@ -4181,7 +4435,7 @@ function rmtState() {
       free: BIDA.premium ? null : BIDA_CONFIG.freeMusic,
       list: ytLinks().slice(0, 200).map((l, i) => ({ t: ytLabel(l, i).slice(0, 80), y: l.v || '', g: ytCat(l), ok: ytCanUse(i), pl: !!l.list })),
       files: musicFilesOk().slice(0, 100).map(f => f.name.slice(0, 60)) },
-    tools: (t => ({ win: !!($('#tl-win') && !$('#tl-win').hidden), names: t.names, rmode: t.rmode, remove: t.remove, dice: t.dice, colors: t.colors, hcats: t.hcats, hsec: t.hsec,
+    tools: (t => ({ win: !!($('#tl-win') && !$('#tl-win').hidden), names: t.names, picked: t.picked, left: rfPool(t).length, rmode: t.rmode, remove: t.remove, dice: t.dice, colors: t.colors, hcats: t.hcats, hsec: t.hsec,
       word: HY.word ? { w: HY.word, c: (BIDA_WORD_CATS.find(c => c[0] === HY.cat) || [, ''])[1], hid: HY.hidden } : null,
       allColors: TOOL_COLORS.map(([n, h]) => ({ n, h })), allCats: BIDA_WORD_CATS.map(([k, l]) => ({ k, l })) }))(toolsState()),   // objects, not nested arrays (Firestore refuses those)
     timer: { on: !$('#gtimer').hidden, run: TM.running, left: Math.ceil(TM.running ? Math.max(0, (TM.endAt - Date.now()) / 1000) : TM.left), total: TM.total },
@@ -4606,7 +4860,7 @@ async function vkAdminDelete(c) {
 /* ============================================================
    ACCOUNT · PREMIUM PASS · ADMIN
    - Everyone must sign in with Google to pay.
-   - Premium = ₱49 for 30 days or ₱149 lifetime, on that Google account (no auto-charge).
+   - Premium = ₱59 for 30 days or ₱189 lifetime, on that Google account (no auto-charge).
    - Admin test accounts = Google-verified email with a document at
      Firestore admins/{email}. firestore.rules only lets a user read their
      own document; the Worker re-checks it server-side.
@@ -4811,7 +5065,7 @@ function initAuth() {
         if (BIDA.trial && BIDA.trial.uid !== u.uid) BIDA.trial = null;
         if (BIDA.trialVia && BIDA.trialVia.uid !== u.uid) BIDA.trialVia = null;
         await refreshPremium();
-        vkState(); vkListen(); rmtListen();   // pick up guest songs and remote commands again after a reload
+        vkState(); vkListen(); rmtListen(); rsvpListen(); quizListen();   // pick up guest songs, remote commands and RSVPs again after a reload
       } else {
         VKR.unsub?.(); VKR.unsub = null; RMT.unsub?.(); RMT.unsub = null;
         AUTH.admin = false;
@@ -4997,7 +5251,7 @@ function openPremium(feature) {
     : `${passActive() ? `<div class="note" style="background:var(--leaf-soft);margin-bottom:10px">${passLine()}</div>` : ''}
       <div class="pro-plans">${plan('month', '30 days')}${plan('life', 'Lifetime', true)}</div>
       ${paymentsReady() ? `<p class="pro-small">Walang auto-charge. Naka-save sa Gmail mo, hindi sa device.${u ? '' : ' Mag-sign in with Google muna.'}</p>
-      <p class="pro-small">Secure payment sa PayMongo: GCash, Maya o card.</p>`
+      <p class="pro-small">Secure checkout: GCash, Maya o card.</p>`
       : '<p class="pro-small">Hindi pa bukas ang bayad, kaya walang sinisingil. Sa ngayon, makukuha ang Premium sa 3-day trial sa taas.</p>'}
       ${paymentsReady() ? '<p class="legal-line">Sa pagbayad, sang-ayon ka sa <a href="legal.html#terms" target="_blank" rel="noopener">Terms</a> at <a href="legal.html#refunds" target="_blank" rel="noopener">Refund Policy</a>.</p>' : ''}`;
   openSheet(`
@@ -5038,7 +5292,7 @@ function openReceipt() {
       ${r.method ? row('Paraan', esc(r.method)) : ''}
       ${row('Reference', `<code>${esc(String(r.ref).slice(-12))}</code>`)}
     </div>
-    <p class="pro-small">I-screenshot para sa records mo. May email receipt din galing PayMongo.</p>
+    <p class="pro-small">I-screenshot para sa records mo. May email receipt din galing sa payment page.</p>
     <p class="legal-line">May problema sa bayad? <a href="mailto:morphiicreate@gmail.com">I-email kami</a> kasama ang reference.</p>`);
 }
 async function copyRefLink() {
@@ -5232,7 +5486,7 @@ Object.assign(window, { toggleView, setView, tvShow, henyoSetup, henyoCat, henyo
   BIDA_CONFIG, $, enterApp, showLanding, goTab, setEv, pickEventType,
   moveSeg, resetProgram, editSeg, saveSeg, deleteSeg, pickKind, pickMin, toggleDone,
   setCard, resetCard, downloadCard, shareCard,
-  openReceipt, copyRefLink, quickAddGame, cardThemeSheet, cardPickTheme, trialStart, welPickDate, welOpt, fitToEnd, tvGuideGo, tvGuideRemote, shareTrialLink, openReferrals, revokeTrial, actRaffle, rmtKick, welType, welSet, welGo, welDone, cleanNames, vkPlayBtn, vkReserve, vkPickAv, vkPickCam, vkReserveGo, vkQMove, vkQDel, vkScoreToggle, braveCopy, vkFind, vkStart, vkClose, vkNext, vkFullscreen, vkAddMine,
+  openReceipt, copyRefLink, quizSetup, quizStart, quizShow, quizRound, quizLock, quizMode, quizMark, quizEnd, QZ, rsvpSheet, rsvpStart, rsvpShare, rsvpCopy, rsvpDel, rsvpToRaffle, rsvpStop, rafflePicked, raffleClearPicked, quickAddGame, cardThemeSheet, cardPickTheme, trialStart, welPickDate, welOpt, fitToEnd, tvGuideGo, tvGuideRemote, shareTrialLink, openReferrals, revokeTrial, actRaffle, rmtKick, welType, welSet, welGo, welDone, cleanNames, vkPlayBtn, vkReserve, vkPickAv, vkPickCam, vkReserveGo, vkQMove, vkQDel, vkScoreToggle, braveCopy, vkFind, vkStart, vkClose, vkNext, vkFullscreen, vkAddMine,
   vkAdminAdd, vkAdminImport, vkAdminEdit, vkAdminDelete, vkAdminFind, vkAdminPage, vkAdminDup, vkSetLetter, vkSetArtist, vkMode, vkDelMine, admSel, admSelPage, admSelClear, admDelSel, admByArtist, admArtistList, admDelArtist, vkClearFilter, vkPickArtist, vkArtistList, vkSetArtistIdx, vkMakeRoom, vkShareRoom, vkCloseRoom, vkShowQR, vkDownloadQR,
   setGameFilter, openGame, playSteps, checkMat, addGameToProgram,
   playSound, uploadSounds, delSound, addSoundClick, micRetryNow, adminTier, adminUpload, adminPatch, adminRename, adminDelete, ghSaveToken, ghChangeToken, ghUpload, ghRename, ghMove, ghDelete, GH_retry,

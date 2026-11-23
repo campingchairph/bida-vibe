@@ -21,7 +21,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="bida.css?v=20261119f">
+<link rel="stylesheet" href="bida.css?v=20261122b">
 </head>
 <body>
 
@@ -61,6 +61,7 @@
     <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 7v5l3 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
     <symbol id="i-copy" viewBox="0 0 24 24"><path d="M8 8h11v12H8zM5 16V4h11" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></symbol>
     <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-rsvp" viewBox="0 0 24 24"><path d="M8 4h8v3H8zM6 5.5H4.5V21h15V5.5H18M8.5 13.5l2.5 2.5 4.5-5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/></symbol>
     <symbol id="i-wifi" viewBox="0 0 24 24"><path d="M2.5 9a14 14 0 0 1 19 0M5.5 12.5a9.5 9.5 0 0 1 13 0M8.6 16a5 5 0 0 1 6.8 0" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><circle cx="12" cy="19.5" r="1.6" fill="currentColor"/></symbol>
     <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 4.6-3.3 8.2-8 9-4.7-.8-8-4.4-8-9V6z" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"/></symbol>
     <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
@@ -110,6 +111,7 @@
     <div class="head-row">
       <button class="wordmark wordmark--sm" onclick="showLanding()" aria-label="Bida-Vibe home">Bida<span>-</span>Vibe</button>
       <div class="head-event" id="head-event"></div>
+      <button class="icon-btn rsvp-btn" id="rsvp-btn" onclick="rsvpSheet()" aria-label="RSVP list" title="RSVP"><svg class="ic"><use href="#i-rsvp"/></svg><span class="rsvp-n" id="rsvp-n" hidden></span></button>
       <button class="icon-btn acct-btn" id="acct-btn" onclick="openAccount()" aria-label="Account" title="Account"><svg class="ic"><use href="#i-people"/></svg></button>
       <button class="btn btn--ghost btn--sm view-btn" id="view-btn" onclick="toggleView()" aria-label="Palitan ang view: host o TV"></button>
       <button class="btn btn--ghost btn--sm remote-btn" onclick="rmtSheet()" aria-label="Remote para sa host"><svg class="ic"><use href="#i-remote"/></svg><span>Remote</span></button>
@@ -243,8 +245,8 @@
 
 <!-- Firebase (sign-in, guest links, remote) is loaded by bida-app.js AFTER the app is usable,
      still pinned with SRI (see FB_SDK), so the buttons work right away even on slow phone data -->
-<script src="vk-avatars.js?v=20261119f"></script>
-<script src="bida-content.js?v=20261119f"></script>
-<script src="bida-app.js?v=20261119f"></script>
+<script src="vk-avatars.js?v=20261122b"></script>
+<script src="bida-content.js?v=20261122b"></script>
+<script src="bida-app.js?v=20261122b"></script>
 </body>
 </html>

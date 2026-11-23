@@ -219,6 +219,105 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // ---------- RSVP ----------
+    // One link per event. Guests (no sign-in) can read the event details while it's open and ADD one reply.
+    // Only the host can read the replies (names, coming or not, how many) or delete them.
+    function rsvpFields() { return ['owner', 'open', 'expires', 'title', 'date', 'time', 'venue', 'host', 'updated']; }
+    function okRsvp(d) {
+      return d.keys().hasOnly(rsvpFields()) && d.open is bool && d.expires is timestamp
+        && d.title is string && d.title.size() <= 90 && d.date is string && d.date.size() <= 10
+        && d.time is string && d.time.size() <= 5 && d.venue is string && d.venue.size() <= 90
+        && d.host is string && d.host.size() <= 60;
+    }
+    match /bv_rsvp/{rid} {
+      allow get: if rid.matches('^[A-Za-z0-9]{24}$')
+        && ((resource.data.open == true && resource.data.expires > request.time)
+            || (request.auth != null && resource.data.owner == request.auth.uid));
+      allow list: if false;
+      allow create: if request.auth != null && rid.matches('^[A-Za-z0-9]{24}$')
+        && okRsvp(request.resource.data) && request.resource.data.owner == request.auth.uid
+        && request.resource.data.expires < request.time + duration.value(180, 'd');
+      allow update: if request.auth != null && resource.data.owner == request.auth.uid
+        && okRsvp(request.resource.data) && request.resource.data.owner == resource.data.owner
+        && request.resource.data.expires == resource.data.expires;
+      allow delete: if request.auth != null && resource.data.owner == request.auth.uid;
+      match /replies/{rep} {
+        function rv() { return get(/databases/$(database)/documents/bv_rsvp/$(rid)).data; }
+        allow create: if rv().open == true && rv().expires > request.time
+          && request.resource.data.keys().hasOnly(['name', 'going', 'count', 'at'])
+          && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 40
+          && request.resource.data.going is bool
+          && request.resource.data.count is int && request.resource.data.count >= 1 && request.resource.data.count <= 20
+          && request.resource.data.at == request.time;
+        allow read, delete: if request.auth != null && rv().owner == request.auth.uid;
+        allow update: if false;
+      }
+    }
+
+    // ---------- Quiz / buzzer game ----------
+    // The host's game; players sign in anonymously. A player QR (p1..p12) has ONE seat: the first phone takes it
+    // and nobody else can. "all" lets anyone join when the host allowed it. One buzz/answer per player per round,
+    // only while the round is live, stamped with server time. Deleting the game ends every link.
+    function quizFields() { return ['owner', 'open', 'expires', 'mode', 'round', 'state', 'slots', 'all', 'updated']; }
+    function okQuiz(d) {
+      return d.keys().hasOnly(quizFields()) && d.open is bool && d.expires is timestamp
+        && d.mode in ['buzz', 'answer'] && d.round is int && d.round >= 0 && d.round <= 999
+        && d.state in ['join', 'live', 'locked'] && d.slots is list && d.slots.size() <= 12 && d.all is bool;
+    }
+    match /bv_quiz/{qid} {
+      function qd() { return get(/databases/$(database)/documents/bv_quiz/$(qid)).data; }
+      function qOwner() { return request.auth != null && qd().owner == request.auth.uid; }
+      function qLive() { return qd().open == true && qd().expires > request.time; }
+      allow get: if qid.matches('^[A-Za-z0-9]{24}$')
+        && ((resource.data.open == true && resource.data.expires > request.time)
+            || (request.auth != null && resource.data.owner == request.auth.uid));
+      allow list: if false;
+      allow create: if request.auth != null && qid.matches('^[A-Za-z0-9]{24}$')
+        && okQuiz(request.resource.data) && request.resource.data.owner == request.auth.uid
+        && request.resource.data.expires < request.time + duration.value(1, 'd');
+      allow update: if request.auth != null && resource.data.owner == request.auth.uid
+        && okQuiz(request.resource.data) && request.resource.data.owner == resource.data.owner
+        && request.resource.data.expires == resource.data.expires;
+      allow delete: if request.auth != null && resource.data.owner == request.auth.uid;
+
+      // A player QR's single seat (creating it again is an update, which is refused)
+      match /seats/{slot} {
+        allow create: if request.auth != null && qLive() && slot.matches('^p([1-9]|1[0-2])$')
+          && request.resource.data.keys().hasOnly(['uid', 'at'])
+          && request.resource.data.uid == request.auth.uid && request.resource.data.at == request.time;
+        allow read: if qOwner() || (request.auth != null && resource.data.uid == request.auth.uid);
+        allow delete: if qOwner();
+        allow update: if false;
+      }
+      // A joined phone (ID = its anonymous sign-in). A player QR needs that QR's seat (written in the same batch).
+      match /players/{uid} {
+        allow create: if request.auth != null && request.auth.uid == uid && qLive()
+          && request.resource.data.keys().hasOnly(['slot', 'name', 'at'])
+          && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 24
+          && request.resource.data.at == request.time
+          && ((request.resource.data.slot == 'all' && qd().all == true)
+              || (request.resource.data.slot is string && request.resource.data.slot.matches('^p([1-9]|1[0-2])$')
+                  && getAfter(/databases/$(database)/documents/bv_quiz/$(qid)/seats/$(request.resource.data.slot)).data.uid == uid));
+        allow get: if request.auth != null && request.auth.uid == uid;
+        allow read, delete: if qOwner();
+        allow update: if false;
+      }
+      // One buzz or answer per player per round (document ID = uid_round), only while the round is live
+      match /hits/{hid} {
+        allow create: if request.auth != null && qLive() && qd().state == 'live'
+          && hid == request.auth.uid + '_' + string(qd().round)
+          && exists(/databases/$(database)/documents/bv_quiz/$(qid)/players/$(request.auth.uid))
+          && request.resource.data.keys().hasOnly(['uid', 'slot', 'round', 'ans', 'at'])
+          && request.resource.data.uid == request.auth.uid
+          && request.resource.data.round == qd().round
+          && request.resource.data.slot == get(/databases/$(database)/documents/bv_quiz/$(qid)/players/$(request.auth.uid)).data.slot
+          && request.resource.data.ans is string && request.resource.data.ans.size() <= 60
+          && request.resource.data.at == request.time;
+        allow read, delete: if qOwner();
+        allow update: if false;
+      }
+    }
+
     // Everything else is closed.
     match /{document=**} {
       allow read, write: if false;

@@ -1,23 +1,28 @@
 /* ============================================================
    Bida-Vibe payments — Cloudflare Worker
-   Holds the PayMongo secret key (never in the browser), creates
-   Checkout Sessions, verifies PayMongo webhooks, and stores who
-   has an active Premium pass in Cloudflare KV.
+   Holds the payment keys (never in the browser), creates the checkout,
+   verifies the "paid" webhook, and stores who has Premium in Cloudflare KV.
+   Payment provider: HitPay when HITPAY_API_KEY is set, otherwise PayMongo.
 
    Premium has two plans, both tied to the Google account (never a device), no auto-charge:
-     month  ₱49  → 30 days. Buying again adds 30 days to the time left.
-     life   ₱149 → for good. Lifetime owners can't buy "month"; month owners can upgrade.
+     month  ₱59  → 30 days. Buying again adds 30 days to the time left.
+     life   ₱189 → for good. Lifetime owners can't buy "month"; month owners can upgrade.
    Prices live HERE (or in the variables below), never in the browser.
 
    Bindings (Worker → Settings):
      KV namespace   PREMIUM                  (Variables → KV Namespace Bindings)
+     HitPay:
+     Secret         HITPAY_API_KEY           from HitPay → Developers → API Keys
+     Secret         HITPAY_SALT              the salt of the webhook endpoint you create (Developers → Webhook Endpoints)
+     Variable       HITPAY_SANDBOX           1 while testing with sandbox keys; remove (or 0) for live
+     PayMongo (if used instead):
      Secret         PAYMONGO_SECRET_KEY      sk_test_… / sk_live_…
      Secret         PAYMONGO_WEBHOOK_SECRET  whsk_…  (from the webhook you create)
      Variable       FIREBASE_PROJECT_ID      bidavibe
      Variable       APP_URL                  https://bida.vows-and-petals.com/
      Variable       ALLOWED_ORIGINS          comma list, e.g. https://bida.vows-and-petals.com,http://localhost:8102
-     Variable       PRICE_MONTH_CENTAVOS     4900   (₱49.00 / 30 days)   optional
-     Variable       PRICE_LIFE_CENTAVOS      14900  (₱149.00 lifetime)   optional
+     Variable       PRICE_MONTH_CENTAVOS     5900   (₱59.00 / 30 days)   optional
+     Variable       PRICE_LIFE_CENTAVOS      18900  (₱189.00 lifetime)   optional
 
    Admin test accounts live in Firestore: collection "admins", document ID = the
    Google email in lowercase. The Worker asks Firestore *as the signed-in user*;
@@ -28,6 +33,7 @@
      GET    /status       (Bearer <Firebase ID token>) → { premium, admin, until }
      POST   /checkout     (Bearer token) { plan: "month" | "life" } → { url }
      POST   /webhook      (from PayMongo, signed)      → 200
+     POST   /webhook/hitpay (from HitPay, Hitpay-Signature) → 200
      GET    /pads                                        → list of sound pads (names only)
      GET    /pads/:id     free pad: anyone · premium pad: Bearer token of an active pass or admin
      POST   /pads?name=&tier=   (admin only) body = the audio file
@@ -41,8 +47,8 @@ const MONTH_DAYS = 30;
 // plan → price in centavos (server-side only) and what the line item says
 function plans(env) {
   return {
-    month: { amount: parseInt(env.PRICE_MONTH_CENTAVOS || '4900', 10), name: 'Bida-Vibe Premium · 30 days', desc: '30 days ng Premium. Walang auto-charge.' },
-    life: { amount: parseInt(env.PRICE_LIFE_CENTAVOS || '14900', 10), name: 'Bida-Vibe Premium · Lifetime', desc: "Isang bayad lang, sa'yo na for good. Walang auto-charge." }
+    month: { amount: parseInt(env.PRICE_MONTH_CENTAVOS || '5900', 10), name: 'Bida-Vibe Premium · 30 days', desc: '30 days ng Premium. Walang auto-charge.' },
+    life: { amount: parseInt(env.PRICE_LIFE_CENTAVOS || '18900', 10), name: 'Bida-Vibe Premium · Lifetime', desc: "Isang bayad lang, sa'yo na for good. Walang auto-charge." }
   };
 }
 const LIFETIME_UNTIL = 253402300799000;        // 9999-12-31: "for good". Kept as a date so older 30-day passes still work.
@@ -56,6 +62,7 @@ export default {
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
     try {
       if (url.pathname === '/webhook' && req.method === 'POST') return await handleWebhook(req, env);
+      if (url.pathname === '/webhook/hitpay' && req.method === 'POST') return await handleHitpayWebhook(req, env);
       if (url.pathname === '/status' && req.method === 'GET') return await handleStatus(req, env, cors);
       if (url.pathname === '/checkout' && req.method === 'POST') return await handleCheckout(req, env, cors);
       if (url.pathname === '/referral' && req.method === 'POST') return await handleReferral(req, env, cors);
@@ -142,7 +149,7 @@ async function handleCheckout(req, env, cors) {
   if (await isAdmin(user, env)) return json({ already: true, admin: true }, 200, cors);
   const planId = String((await req.json().catch(() => ({})))?.plan || '');
   const plan = plans(env)[planId];
-  if (!plan || !(plan.amount >= 2000)) throw err(400, 'bad_plan');           // PayMongo's minimum is ₱20
+  if (!plan || !(plan.amount >= 2000)) throw err(400, 'bad_plan');           // payment providers' minimum is about ₱20
   // Lifetime owners are never charged again (for either plan)
   const have = await env.PREMIUM.get('pro:' + user.uid, 'json');
   if ((have?.until || 0) >= LIFETIME_UNTIL) return json({ already: true }, 200, cors);
@@ -153,6 +160,25 @@ async function handleCheckout(req, env, cors) {
 
   const amount = plan.amount;
   const appUrl = env.APP_URL;
+  if (env.HITPAY_API_KEY) {
+    // HitPay payment request (form-encoded). The amount is in pesos; the plan and account are in reference_number,
+    // which the buyer can't change and which comes back in the signed webhook.
+    const form = new URLSearchParams({
+      amount: (amount / 100).toFixed(2), currency: 'PHP', purpose: plan.name,
+      reference_number: `${user.uid}.${planId}.${Date.now().toString(36)}`,
+      redirect_url: appUrl + '?paid=1', email: user.email || ''
+    });
+    const base = env.HITPAY_SANDBOX === '1' ? 'https://api.sandbox.hit-pay.com' : 'https://api.hit-pay.com';
+    const hr = await fetch(base + '/v1/payment-requests', {
+      method: 'POST',
+      headers: { 'X-BUSINESS-API-KEY': env.HITPAY_API_KEY, 'Content-Type': 'application/x-www-form-urlencoded', 'X-Requested-With': 'XMLHttpRequest' },
+      body: form.toString()
+    });
+    const hj = await hr.json().catch(() => ({}));
+    if (!hr.ok || !hj.id || !hj.url) { console.log('hitpay error', JSON.stringify(hj)); throw err(502, 'payment_error'); }
+    await env.PREMIUM.put('session:' + hj.id, JSON.stringify({ uid: user.uid, plan: planId, created: Date.now() }), { expirationTtl: 60 * 60 * 24 * 30 });
+    return json({ url: hj.url }, 200, cors);
+  }
   const body = {
     data: {
       attributes: {
@@ -222,16 +248,51 @@ async function handleWebhook(req, env) {
   const currency = String(paid.currency || attrs.line_items?.[0]?.currency || 'PHP').toUpperCase();
   if (amount < expectedAmount || currency !== 'PHP') return new Response('amount mismatch', { status: 200 });
 
+  await grantPremium(env, { uid, planId, sessionId: session.id, amount, method: attrs.payment_method_used || paid.source?.type || '', email: attrs.metadata?.email || '' });
+  return new Response('ok', { status: 200 });
+}
+
+// One confirmed payment → Premium (both providers). Each payment id counts once, for good.
+async function grantPremium(env, { uid, planId, sessionId, amount, method, email }) {
   const prev = await env.PREMIUM.get('pro:' + uid, 'json');
   const prevUntil = prev?.until || 0;
   // life → for good. month → 30 days added on top of any time still left (a lifetime owner stays lifetime)
   const until = planId === 'life' || prevUntil >= LIFETIME_UNTIL ? LIFETIME_UNTIL : Math.max(Date.now(), prevUntil) + MONTH_DAYS * DAY;
   await env.PREMIUM.put('pro:' + uid, JSON.stringify({
-    until, lifetime: until >= LIFETIME_UNTIL, plan: planId, lastPaidAt: new Date().toISOString(), sessionId: session.id, amount,
-    method: attrs.payment_method_used || paid.source?.type || '', email: attrs.metadata?.email || '',
-    payments: (prev?.payments || 0) + 1
+    ...prev, until, lifetime: until >= LIFETIME_UNTIL, plan: planId, lastPaidAt: new Date().toISOString(), sessionId, amount,
+    method: method || '', email: email || '', payments: (prev?.payments || 0) + 1
   }));
-  await env.PREMIUM.put('paid:' + session.id, '1');          // kept for good, so a payment can never be counted twice
+  await env.PREMIUM.put('paid:' + sessionId, '1');
+}
+
+/* HitPay "payment_request.completed" webhook.
+   Signature = HMAC-SHA256(raw JSON body, webhook salt) in the Hitpay-Signature header.
+   HitPay sends no timestamp, so replays are stopped by the paid:<id> record (each payment counts once). */
+async function handleHitpayWebhook(req, env) {
+  const raw = await req.text();
+  const given = (req.headers.get('Hitpay-Signature') || '').trim().toLowerCase();
+  if (!env.HITPAY_SALT || !given) return new Response('bad signature', { status: 401 });
+  const expected = await hmacHex(env.HITPAY_SALT, raw);
+  if (!timingSafeEqual(expected, given)) return new Response('bad signature', { status: 401 });
+  let pr; try { pr = JSON.parse(raw); } catch (e) { return new Response('bad json', { status: 400 }); }
+  if (!pr || !pr.id || String(pr.status || '').toLowerCase() !== 'completed') return new Response('ignored', { status: 200 });
+  if (await env.PREMIUM.get('paid:' + pr.id)) return new Response('already processed', { status: 200 });
+
+  // Who paid, and for which plan: what this Worker saved at checkout, or the reference it wrote (buyers can't edit it)
+  const saved = await env.PREMIUM.get('session:' + pr.id, 'json');
+  const ref = String(pr.reference_number || '').split('.');
+  const uid = saved?.uid || (/^[A-Za-z0-9]{10,128}$/.test(ref[0] || '') ? ref[0] : '');
+  const planId = saved?.plan || ref[1] || '';
+  const plan = plans(env)[planId];
+  if (!uid || !plan) return new Response('unknown payment', { status: 200 });
+  if (saved && ref[0] && ref[0] !== saved.uid) return new Response('mismatch', { status: 200 });
+
+  const pay = (pr.payments || []).find(p => String(p.status || '').toLowerCase() === 'succeeded') || {};
+  const amount = Math.round(parseFloat(pay.amount ?? pr.amount ?? '0') * 100);
+  const currency = String(pay.currency || pr.currency || '').toUpperCase();
+  if (!(amount >= plan.amount) || currency !== 'PHP') return new Response('amount mismatch', { status: 200 });
+
+  await grantPremium(env, { uid, planId, sessionId: pr.id, amount, method: pay.payment_type || '', email: pr.email || '' });
   return new Response('ok', { status: 200 });
 }
 

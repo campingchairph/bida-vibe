@@ -15,7 +15,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="bida.css?v=20261119f">
+<link rel="stylesheet" href="bida.css?v=20261122b">
 <style>
   :root { --rs-h: calc(150px + env(safe-area-inset-bottom)); }
   html, body { overflow-x: clip; }
@@ -208,7 +208,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js" integrity="sha384-yuGdyIzzYtOBlBG6JOWn+Ey9kpq7HocusNuxEGyyohr1eEyXpeEyehIIXC/hznw4" crossorigin="anonymous"></script>
 <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-auth-compat.js" integrity="sha384-lI+CxEx/bCvWP1b0OK13j5HTrTZP7yf1xle8TVOFq2smz6KC1RChTarRV/RHP5PP" crossorigin="anonymous"></script>
 <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore-compat.js" integrity="sha384-nwX2Qpkhc2sv6L0ZPkLefLGguao67toSowvePuQvGF6cG+8MUphGI2uI94Ls3JF7" crossorigin="anonymous"></script>
-<script src="vk-avatars.js?v=20261119f"></script>
+<script src="vk-avatars.js?v=20261122b"></script>
 <script>
 /* Bida-Vibe host remote: control the TV laptop/tablet from a phone.
    Home = big category pads. Each game page puts that game on the TV and has its settings + a big trigger.
@@ -268,7 +268,7 @@
   const UNLOCK = `<a class="btn btn--magenta btn--sm" href="./?unlock=1" target="_blank" rel="noopener">${'<svg class="ic"><use href="#i-star"/></svg>'}Premium</a>`;
   const proBar = what => `<div class="rp-pro"><span><b>Premium:</b> ${what}.</span>${UNLOCK}</div>`;
   const lockCard = (title, text) => `<div class="rp-more-card"><h3>${title}</h3><p>${text}</p>
-      <p><b>₱49 / 30 days · ₱149 lifetime</b></p>
+      <p><b>₱59 / 30 days · ₱189 lifetime</b></p>
       <a class="btn btn--magenta" href="./?unlock=1" target="_blank" rel="noopener"><svg class="ic"><use href="#i-star"/></svg>Tingnan ang Premium</a>
       <p class="rp-note">Gamitin ang Google account ng host. Gawa ng isang developer, salamat sa suporta!</p></div>`;
   const onTV = id => id === 'timer' ? !!(S.st && S.st.timer && S.st.timer.on) : tv().screen === id;
@@ -409,18 +409,18 @@
           ${(sb.teams || []).every(x => !Number(x.s)) ? '<p class="rp-note" style="text-align:center">Wala pang score, kaya wala pang panalo.</p>' : ''}`}`;
   }
   function raffleHTML(st) {
-    const t = st.tools || {}, names = t.names || [];
+    const t = st.tools || {}, names = t.names || [], picked = t.picked || [], left = typeof t.left === 'number' ? t.left : names.length;
     return head('Raffle', 'raffle') + `<div class="seg-ctrl seg-ctrl--light" role="group">
         <button class="${t.rmode !== 'shuffle' ? 'on' : ''}" onclick="RM.tool('rf-mode',-1,'wheel')">Roleta</button>
         <button class="${t.rmode === 'shuffle' ? 'on' : ''}" onclick="RM.tool('rf-mode',-1,'shuffle')">Name shuffle</button></div>
       <div class="rp-sec"><span class="rp-lbl">Mga kasali (${names.length})</span>
         <div class="rp-add"><input class="input" id="rf-new" maxlength="24" placeholder="Type ang name" autocomplete="off" onkeydown="if(event.key==='Enter')RM.rfAdd()"><button class="btn btn--ink" onclick="RM.rfAdd()">${ic('plus')}Add</button></div>
         ${names.length ? `<div class="rp-chips" style="margin-top:10px">${names.map((n, i) => `<button class="rp-chip" onclick="RM.tool('rf-del', ${i})" aria-label="Tanggalin si ${esc(n)}">${esc(n)} <span class="x">✕</span></button>`).join('')}</div>` : '<p class="rp-note">Mag-add ng names.</p>'}
-        <label class="toggle" style="margin-top:12px"><input type="checkbox" ${t.remove ? 'checked' : ''} onchange="RM.tool('rf-remove', this.checked ? 1 : 0)">Tanggalin sa list ang nanalo</label>
+        ${picked.length ? `<div class="rp-lbl" style="margin-top:12px">Napili (${picked.length})</div><ol class="rp-picked">${picked.map(n => `<li>${esc(n)}</li>`).join('')}</ol>` : ''}
         ${names.length ? `<button class="btn btn--ghost btn--sm" style="margin-top:8px" onclick="if(confirm('Burahin lahat ng names?'))RM.tool('rf-clear')">Clear lahat</button>` : ''}</div>
       ${needTV('raffle', 'Raffle')}${t.win && onTV('raffle')
         ? `<button class="rp-go" style="background:var(--ink);color:#fff" onclick="RM.tool('raffle-go')">Close · balik sa ${t.rmode === 'shuffle' ? 'raffle' : 'roleta'}</button>`
-        : `<button class="rp-go" onclick="RM.tool('raffle-go')" ${!names.length || !onTV('raffle') ? 'disabled' : ''}>${names.length === 1 ? 'Last winner!' : t.rmode === 'shuffle' ? 'Bunot na!' : 'I-spin!'}</button>`}`;
+        : `<button class="rp-go" onclick="RM.tool('raffle-go')" ${!left || !onTV('raffle') ? 'disabled' : ''}>${left === 1 ? 'Last winner!' : t.rmode === 'shuffle' ? 'Bunot na!' : 'I-spin!'}</button>`}`;
   }
   function diceHTML(st) {
     const d = (st.tools || {}).dice || { n: 2, kind: 'num' };

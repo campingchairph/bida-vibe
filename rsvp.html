@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="tl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#E2367A">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="object-src 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests">
+<meta name="robots" content="noindex">
+<!-- Anti-clickjacking: if another site loads this page inside a frame, show nothing -->
+<style id="antiframe">html{display:none}</style>
+<script>if (window.top === window.self) { document.getElementById('antiframe').remove(); } else { try { window.top.location = window.self.location; } catch (e) {} }</script>
+<title>RSVP</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpath d='M4 8h56l-6 24-22 24L10 32z' fill='%23E2367A' stroke='%231E1A16' stroke-width='4' stroke-linejoin='round'/%3E%3Ccircle cx='32' cy='24' r='7' fill='%23FFF6E5'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="bida.css?v=20261122b">
+<style>
+  /* Big, clear and friendly: large text and tap targets, one question at a time on the screen */
+  html, body { background: var(--cream); }
+  body { min-height: 100vh; font-size: 17px; }
+  .rv { max-width: 520px; margin: 0 auto; padding: 0 16px 48px; }
+  .rv-flags { display: flex; justify-content: center; gap: 6px; height: 44px; overflow: hidden; margin: 0 -16px; }
+  .rv-flags i { flex: none; width: 30px; height: 40px; border: 2px solid var(--ink); border-top: 0; clip-path: polygon(0 0, 100% 0, 100% 72%, 50% 100%, 0 72%); }
+  .rv-flags i:nth-child(5n+1) { background: var(--magenta); } .rv-flags i:nth-child(5n+2) { background: var(--gold); } .rv-flags i:nth-child(5n+3) { background: var(--turq); }
+  .rv-flags i:nth-child(5n+4) { background: var(--chili); } .rv-flags i:nth-child(5n) { background: var(--leaf); }
+  .rv-hero { margin-top: 14px; background: var(--magenta); color: #fff; border: 3px solid var(--ink); border-radius: 22px; padding: 20px 18px 18px; box-shadow: 6px 6px 0 var(--ink); text-align: center; }
+  .rv-hero .k { display: inline-block; padding: 5px 12px; border-radius: 99px; background: var(--gold); color: var(--ink); border: 2px solid var(--ink); font: 800 12px/1 var(--f); letter-spacing: .1em; text-transform: uppercase; }
+  .rv-hero h1 { font: 800 clamp(28px, 8vw, 40px)/1.05 var(--f2); letter-spacing: -.02em; margin: 12px 0 4px; overflow-wrap: anywhere; }
+  .rv-hero .host { font: 700 15px/1.3 var(--f); opacity: .95; }
+  .rv-facts { margin-top: 14px; display: grid; gap: 8px; text-align: left; }
+  .rv-fact { display: flex; gap: 10px; align-items: center; background: #FFF6E5; color: var(--ink); border: 2.5px solid var(--ink); border-radius: 14px; padding: 10px 12px; font: 800 16px/1.3 var(--f); }
+  .rv-fact .ic { width: 22px; height: 22px; flex: none; color: var(--magenta); }
+  .rv-card { margin-top: 18px; background: #fff; border: 3px solid var(--ink); border-radius: 22px; padding: 18px; box-shadow: 5px 5px 0 var(--ink); }
+  .rv-q { font: 800 20px/1.2 var(--f2); margin: 0 0 10px; }
+  .rv-name { width: 100%; min-height: 56px; font: 800 19px/1 var(--f); padding: 12px 14px; border: 3px solid var(--ink); border-radius: 14px; background: var(--paper); color: var(--ink); }
+  .rv-name:focus { outline: 4px solid var(--turq); outline-offset: 2px; }
+  .rv-choice { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+  .rv-opt { min-height: 96px; border: 3px solid var(--ink); border-radius: 18px; background: var(--paper); color: var(--ink); font: 800 17px/1.2 var(--f); cursor: pointer;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; box-shadow: 3px 3px 0 var(--ink); transition: transform .12s; }
+  .rv-opt .em { font-size: 30px; line-height: 1; }
+  .rv-opt:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--ink); }
+  .rv-opt[aria-pressed="true"].yes { background: var(--leaf); color: #fff; box-shadow: 0 0 0 4px var(--gold), 3px 3px 0 var(--ink); }
+  .rv-opt[aria-pressed="true"].no { background: #6E6250; color: #fff; box-shadow: 0 0 0 4px #CFC2A6, 3px 3px 0 var(--ink); }
+  .rv-count { display: flex; align-items: center; justify-content: center; gap: 18px; }
+  .rv-step { width: 58px; height: 58px; border-radius: 50%; border: 3px solid var(--ink); background: var(--gold); color: var(--ink); font: 800 30px/1 var(--f); cursor: pointer; box-shadow: 3px 3px 0 var(--ink); }
+  .rv-step:disabled { opacity: .4; }
+  .rv-num { min-width: 70px; text-align: center; font: 800 44px/1 var(--f2); }
+  .rv-num small { display: block; font: 800 13px/1.3 var(--f); color: var(--ink-2); }
+  .rv-send { width: 100%; min-height: 62px; margin-top: 18px; border: 3px solid var(--ink); border-radius: 99px; background: var(--chili); color: #fff; font: 800 21px/1 var(--f2); cursor: pointer; box-shadow: 4px 4px 0 var(--ink); }
+  .rv-send:disabled { background: #CFC2A6; color: var(--ink-2); cursor: default; }
+  .rv-send:active:not(:disabled) { transform: translate(3px, 3px); box-shadow: 1px 1px 0 var(--ink); }
+  .rv-err { color: #B3261E; font: 800 15px/1.3 var(--f); text-align: center; min-height: 1.3em; margin-top: 10px; }
+  .rv-sec + .rv-sec { margin-top: 20px; }
+  .rv-done { text-align: center; }
+  .rv-done .big { font-size: 64px; line-height: 1; animation: pop .5s cubic-bezier(.3, 1.6, .5, 1); }
+  @keyframes pop { from { transform: scale(.3); opacity: 0; } }
+  .rv-done h2 { font: 800 30px/1.1 var(--f2); margin: 10px 0 6px; }
+  .rv-done p { font: 700 17px/1.4 var(--f); color: var(--ink-2); }
+  .rv-again { margin-top: 16px; background: none; border: 0; font: 800 16px/1 var(--f); color: var(--magenta); text-decoration: underline; cursor: pointer; }
+  .rv-foot { text-align: center; margin-top: 24px; font: 700 12px/1.5 var(--f); color: var(--ink-3); }
+  .rv-foot a { color: inherit; font-weight: 800; }
+  .rv-closed { text-align: center; padding: 40px 10px; }
+  .rv-closed h2 { font: 800 26px/1.2 var(--f2); }
+  @media (prefers-reduced-motion: reduce) { .rv-done .big { animation: none; } .rv-opt { transition: none; } }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-cal" viewBox="0 0 24 24"><path d="M4 6h16v14H4zM4 10h16M8 3v5M16 3v5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M12 7.5V12l3 2" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21s-6.5-6.2-6.5-11a6.5 6.5 0 0 1 13 0c0 4.8-6.5 11-6.5 11z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/><circle cx="12" cy="10" r="2.4" fill="currentColor"/></symbol>
+</svg>
+<main class="rv" id="rv">
+  <div class="rv-flags" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+  <p class="rv-closed" id="rv-load">Sandali lang…</p>
+</main>
+
+<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js" integrity="sha384-yuGdyIzzYtOBlBG6JOWn+Ey9kpq7HocusNuxEGyyohr1eEyXpeEyehIIXC/hznw4" crossorigin="anonymous"></script>
+<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore-compat.js" integrity="sha384-nwX2Qpkhc2sv6L0ZPkLefLGguao67toSowvePuQvGF6cG+8MUphGI2uI94Ls3JF7" crossorigin="anonymous"></script>
+<script>
+/* Bida-Vibe RSVP: a guest answers in three taps.
+   Reads the event details from bv_rsvp/{id} (only while the host keeps the link open) and ADDS one reply
+   (name, coming or not, how many). Guests can't see anyone else's answer; firestore.rules checks every field. */
+(function () {
+  'use strict';
+  const FIREBASE = { apiKey: 'AIzaSyCkgq_rS5ZlTO40PsoKhvG0ZwwefhjNeWE', authDomain: 'bidavibe.firebaseapp.com', projectId: 'bidavibe',
+    storageBucket: 'bidavibe.firebasestorage.app', messagingSenderId: '596965053196', appId: '1:596965053196:web:cb32617798b800f4276f29' };
+  const $ = s => document.querySelector(s);
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const ic = n => `<svg class="ic" aria-hidden="true"><use href="#i-${n}"/></svg>`;
+  const store = { get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { } } };
+  const id = new URLSearchParams(location.search).get('r') || '';
+  const main = $('#rv'), flags = main.querySelector('.rv-flags').outerHTML;
+  const S = { ev: null, going: null, count: 1, name: '', sending: false };
+  const mine = store.get('bv_rsvp_' + id, null);          // what this phone already answered (shown as "Na-send na")
+
+  function closed(msg, sub) { main.innerHTML = flags + `<div class="rv-closed"><h2>${esc(msg)}</h2><p class="muted" style="margin-top:8px">${esc(sub || 'Itanong sa host ang bagong link.')}</p></div>`; }
+  if (!/^[A-Za-z0-9]{24}$/.test(id)) { closed('Mali ang RSVP link'); return; }
+
+  const fmtDate = d => { if (!d) return ''; const x = new Date(d + 'T00:00'); if (isNaN(x)) return ''; try { return x.toLocaleDateString('fil-PH', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }); } catch (e) { return x.toDateString(); } };
+  const fmtTime = t => { if (!/^\d{2}:\d{2}$/.test(t || '')) return ''; let [h, m] = t.split(':').map(Number); const ap = h >= 12 ? 'PM' : 'AM'; h = h % 12 || 12; return `${h}:${String(m).padStart(2, '0')} ${ap}`; };
+
+  function hero() {
+    const e = S.ev, facts = [[ 'cal', fmtDate(e.date) ], [ 'clock', fmtTime(e.time) ], [ 'pin', e.venue ]].filter(f => f[1]);
+    return `<section class="rv-hero"><span class="k">Imbitado ka!</span><h1>${esc(e.title || 'Party')}</h1>${e.host ? `<div class="host">mula kay ${esc(e.host)}</div>` : ''}
+      ${facts.length ? `<div class="rv-facts">${facts.map(([i, t]) => `<div class="rv-fact">${ic(i)}<span>${esc(t)}</span></div>`).join('')}</div>` : ''}</section>`;
+  }
+  function form() {
+    document.title = 'RSVP · ' + (S.ev.title || 'Party');
+    main.innerHTML = flags + hero() + `<section class="rv-card">
+      <div class="rv-sec"><p class="rv-q"><label for="rv-name">Anong pangalan mo?</label></p>
+        <input class="rv-name" id="rv-name" maxlength="40" autocomplete="name" placeholder="hal. Tita Baby" value="${esc(S.name)}"></div>
+      <div class="rv-sec"><p class="rv-q" id="rv-q2">Makakapunta ka ba?</p>
+        <div class="rv-choice" role="group" aria-labelledby="rv-q2">
+          <button class="rv-opt yes" id="rv-yes" aria-pressed="${S.going === true}"><span class="em" aria-hidden="true">🎉</span>Oo, pupunta ako!</button>
+          <button class="rv-opt no" id="rv-no" aria-pressed="${S.going === false}"><span class="em" aria-hidden="true">🙏</span>Hindi makakarating</button></div></div>
+      <div class="rv-sec" id="rv-cnt" ${S.going === true ? '' : 'hidden'}><p class="rv-q" id="rv-q3">Ilan kayong pupunta? <small class="muted">(kasama ka na)</small></p>
+        <div class="rv-count" role="group" aria-labelledby="rv-q3"><button class="rv-step" id="rv-minus" aria-label="Bawasan">−</button>
+          <div class="rv-num" aria-live="polite"><span id="rv-n">${S.count}</span><small>${S.count === 1 ? 'tao' : 'tao'}</small></div>
+          <button class="rv-step" id="rv-plus" aria-label="Dagdagan">+</button></div></div>
+      <button class="rv-send" id="rv-send">I-send ang RSVP</button>
+      <p class="rv-err" id="rv-err" role="alert"></p>
+    </section>
+    <p class="rv-foot">Ang pangalan mo at sagot ay makikita lang ng host. <a href="legal.html#privacy" target="_blank" rel="noopener">Privacy</a></p>`;
+    const name = $('#rv-name'), err = $('#rv-err');
+    name.oninput = () => { S.name = name.value; err.textContent = ''; check(); };
+    $('#rv-yes').onclick = () => pick(true); $('#rv-no').onclick = () => pick(false);
+    $('#rv-minus').onclick = () => setCount(S.count - 1); $('#rv-plus').onclick = () => setCount(S.count + 1);
+    $('#rv-send').onclick = send;
+    check();
+  }
+  function pick(v) {
+    S.going = v; $('#rv-yes').setAttribute('aria-pressed', v === true); $('#rv-no').setAttribute('aria-pressed', v === false);
+    $('#rv-cnt').hidden = v !== true; $('#rv-err').textContent = ''; check();
+    try { navigator.vibrate && navigator.vibrate(15); } catch (e) { }
+  }
+  function setCount(n) { S.count = Math.max(1, Math.min(20, n)); $('#rv-n').textContent = S.count; $('#rv-minus').disabled = S.count <= 1; $('#rv-plus').disabled = S.count >= 20; }
+  function check() { $('#rv-send').disabled = S.sending; if ($('#rv-minus')) setCount(S.count); }
+  async function send() {
+    const name = S.name.replace(/\s+/g, ' ').trim().slice(0, 40), err = $('#rv-err');
+    if (!name) { err.textContent = 'Ilagay muna ang pangalan mo'; $('#rv-name').focus(); return; }
+    if (S.going === null) { err.textContent = 'Pumili: pupunta ka ba o hindi?'; return; }
+    S.sending = true; check(); $('#rv-send').textContent = 'Sine-send…';
+    try {
+      await db.collection('bv_rsvp').doc(id).collection('replies').add({ name, going: S.going, count: S.going ? S.count : 1, at: firebase.firestore.FieldValue.serverTimestamp() });
+      store.set('bv_rsvp_' + id, { name, going: S.going, count: S.going ? S.count : 1 });
+      done({ name, going: S.going, count: S.count });
+    } catch (e) {
+      S.sending = false; check(); $('#rv-send').textContent = 'I-send ang RSVP';
+      err.textContent = 'Hindi na-send. Check ang internet at subukan ulit.';
+    }
+  }
+  function done(a) {
+    main.innerHTML = flags + hero() + `<section class="rv-card rv-done" aria-live="polite">
+      <div class="big" aria-hidden="true">${a.going ? '🎉' : '💌'}</div>
+      <h2>${a.going ? 'Kita-kits!' : 'Salamat sa pagsabi!'}</h2>
+      <p>${a.going ? `Naka-RSVP na si <b>${esc(a.name)}</b>${a.count > 1 ? ` at ${a.count - 1} pa` : ''}.` : `Na-send na ang sagot ni <b>${esc(a.name)}</b>. Sana sa susunod!`}</p>
+      <button class="rv-again" id="rv-again">Palitan ang sagot</button></section>`;
+    $('#rv-again').onclick = () => { S.name = a.name; S.going = a.going; S.count = a.count || 1; S.sending = false; form(); };
+  }
+
+  let db;
+  try { firebase.initializeApp(FIREBASE); db = firebase.firestore(); } catch (e) { closed('Hindi ma-load ang RSVP', 'I-refresh ang page.'); return; }
+  db.collection('bv_rsvp').doc(id).get().then(d => {
+    if (!d.exists) { closed('Sarado na ang RSVP'); return; }
+    const x = d.data() || {};
+    if (!x.open || !(x.expires && x.expires.toMillis() > Date.now())) { closed('Sarado na ang RSVP'); return; }
+    S.ev = { title: String(x.title || '').slice(0, 90), date: x.date || '', time: x.time || '', venue: String(x.venue || '').slice(0, 90), host: String(x.host || '').slice(0, 60) };
+    if (mine && mine.name) done(mine); else form();
+  }).catch(() => closed('Sarado na ang RSVP'));
+})();
+</script>
+</body>
+</html>

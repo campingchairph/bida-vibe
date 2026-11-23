@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="tl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1E1A16">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="object-src 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests">
+<meta name="robots" content="noindex">
+<style id="antiframe">html{display:none}</style>
+<script>if (window.top === window.self) { document.getElementById('antiframe').remove(); } else { try { window.top.location = window.self.location; } catch (e) {} }</script>
+<title>Quiz · Bida-Vibe</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpath d='M4 8h56l-6 24-22 24L10 32z' fill='%23E2367A' stroke='%231E1A16' stroke-width='4' stroke-linejoin='round'/%3E%3Ccircle cx='32' cy='24' r='7' fill='%23FFF6E5'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="bida.css?v=20261122b">
+<style>
+  html, body { background: var(--ink); color: #fff; }
+  body { min-height: 100vh; min-height: 100dvh; font-size: 17px; }
+  .qp { max-width: 480px; margin: 0 auto; min-height: 100vh; min-height: 100dvh; padding: 18px 18px 28px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; text-align: center; }
+  .qp-tag { padding: 6px 14px; border-radius: 99px; background: var(--gold); color: var(--ink); font: 800 14px/1 var(--f); }
+  .qp h1 { font: 800 clamp(26px, 8vw, 36px)/1.1 var(--f2); }
+  .qp p { font: 700 17px/1.4 var(--f); color: #ffffffcc; }
+  .qp-name { width: 100%; min-height: 56px; font: 800 19px/1 var(--f); padding: 12px 14px; border: 3px solid var(--gold); border-radius: 14px; background: #fff; color: var(--ink); text-align: center; }
+  .qp-btn { width: 100%; min-height: 60px; border: 3px solid #fff; border-radius: 99px; background: var(--magenta); color: #fff; font: 800 21px/1 var(--f2); cursor: pointer; }
+  .qp-btn:disabled { opacity: .5; }
+  .qp-buzz { width: min(78vw, 320px); aspect-ratio: 1; border-radius: 50%; border: 8px solid #fff; background: var(--chili); color: #fff; font: 800 clamp(32px, 10vw, 46px)/1 var(--f2);
+    box-shadow: 0 14px 0 #8f2412, 0 0 0 10px #ffffff22; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; user-select: none; }
+  .qp-buzz:active { transform: translateY(10px); box-shadow: 0 4px 0 #8f2412, 0 0 0 10px #ffffff22; }
+  .qp-buzz.done { background: var(--leaf); box-shadow: 0 6px 0 #22602d; transform: translateY(8px); }
+  .qp-ans { width: 100%; min-height: 64px; font: 800 22px/1.2 var(--f); padding: 14px; border: 3px solid var(--gold); border-radius: 16px; background: #fff; color: var(--ink); text-align: center; }
+  .qp-big { font-size: 64px; line-height: 1; }
+  .qp-err { color: #FFB4A6; font: 800 15px/1.3 var(--f); min-height: 1.3em; }
+  .qp-me { position: fixed; top: 10px; left: 50%; transform: translateX(-50%); padding: 6px 12px; border-radius: 99px; background: #ffffff1a; font: 800 13px/1 var(--f); white-space: nowrap; }
+</style>
+</head>
+<body>
+<main class="qp" id="qp"><p>Sandali lang…</p></main>
+<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js" integrity="sha384-yuGdyIzzYtOBlBG6JOWn+Ey9kpq7HocusNuxEGyyohr1eEyXpeEyehIIXC/hznw4" crossorigin="anonymous"></script>
+<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-auth-compat.js" integrity="sha384-lI+CxEx/bCvWP1b0OK13j5HTrTZP7yf1xle8TVOFq2smz6KC1RChTarRV/RHP5PP" crossorigin="anonymous"></script>
+<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore-compat.js" integrity="sha384-nwX2Qpkhc2sv6L0ZPkLefLGguao67toSowvePuQvGF6cG+8MUphGI2uI94Ls3JF7" crossorigin="anonymous"></script>
+<script>
+/* Bida-Vibe quiz: a player's phone.
+   quiz.html?q=<game>&s=p1..p12 (one phone per QR) or s=all (anyone).
+   Buzzer mode: one big buzzer per round. Answer mode: type + Send, once per round.
+   firestore.rules checks the seat, the round and the time; the host's TV ranks by server time.
+   When the host ends the game, the game is deleted and this page says so. */
+(function () {
+  'use strict';
+  const FIREBASE = { apiKey: 'AIzaSyCkgq_rS5ZlTO40PsoKhvG0ZwwefhjNeWE', authDomain: 'bidavibe.firebaseapp.com', projectId: 'bidavibe',
+    storageBucket: 'bidavibe.firebasestorage.app', messagingSenderId: '596965053196', appId: '1:596965053196:web:cb32617798b800f4276f29' };
+  const $ = s => document.querySelector(s);
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const buzz = ms => { try { navigator.vibrate && navigator.vibrate(ms); } catch (e) { } };
+  const p = new URLSearchParams(location.search), qid = p.get('q') || '', slot = p.get('s') || '';
+  const main = $('#qp');
+  const S = { q: null, me: null, sent: {}, sending: false };
+  const show = html => { main.innerHTML = html; };
+  const ended = (msg, sub) => show(`<div class="qp-big" aria-hidden="true">🏁</div><h1>${esc(msg)}</h1><p>${esc(sub || 'Salamat sa paglalaro!')}</p>`);
+  if (!/^[A-Za-z0-9]{24}$/.test(qid) || !/^(p([1-9]|1[0-2])|all)$/.test(slot)) { ended('Mali ang QR', 'I-scan ulit ang QR sa TV.'); return; }
+
+  let db, auth;
+  try { const app = firebase.initializeApp(FIREBASE, 'quiz'); db = app.firestore(); auth = app.auth(); } catch (e) { ended('Hindi ma-load', 'I-refresh ang page.'); return; }
+  const gdoc = () => db.collection('bv_quiz').doc(qid);
+  const slotName = () => { const s = (S.q && S.q.slots || []).find(x => x.k === slot); return s ? s.n : 'Lahat'; };
+  const hitKey = () => `${auth.currentUser.uid}_${S.q.round}`;
+
+  function joinScreen(err) {
+    const isAll = slot === 'all';
+    show(`<span class="qp-tag">${isAll ? 'Sasali ka sa laro' : 'Ikaw si'}</span><h1>${esc(isAll ? 'Anong pangalan mo?' : slotName())}</h1>
+      <input class="qp-name" id="qp-name" maxlength="24" placeholder="${isAll ? 'Pangalan mo' : 'Pangalan (optional)'}" autocomplete="nickname">
+      <button class="qp-btn" id="qp-join">Sumali</button><p class="qp-err" id="qp-err" role="alert">${esc(err || '')}</p>`);
+    const go = $('#qp-join'), inp = $('#qp-name');
+    inp.onkeydown = e => { if (e.key === 'Enter') go.click(); };
+    go.onclick = async () => {
+      const name = inp.value.replace(/\s+/g, ' ').trim().slice(0, 24) || (isAll ? '' : slotName());
+      if (!name) { $('#qp-err').textContent = 'Ilagay ang pangalan mo'; inp.focus(); return; }
+      go.disabled = true; go.textContent = 'Sumasali…';
+      const uid = auth.currentUser.uid, b = db.batch(), ts = firebase.firestore.FieldValue.serverTimestamp();
+      if (!isAll) b.set(gdoc().collection('seats').doc(slot), { uid, at: ts });
+      b.set(gdoc().collection('players').doc(uid), { slot, name, at: ts });
+      try { await b.commit(); S.me = { slot, name }; render(); buzz(30); }
+      catch (e) { joinScreen(isAll ? 'Hindi makasali. Baka tapos na ang game.' : 'May naka-join na sa QR na ito. Isang phone lang bawat QR.'); }
+    };
+    setTimeout(() => inp.focus(), 60);
+  }
+  function render() {
+    if (!S.q || !S.me) return;
+    const q = S.q, me = `<span class="qp-me">${esc(S.me.name)}${slot !== 'all' ? ' · ' + esc(slotName()) : ''}</span>`;
+    const sent = S.sent[q.round];
+    if (q.state === 'join' || !q.round) return show(me + `<div class="qp-big" aria-hidden="true">⏳</div><h1>Naka-join ka na!</h1><p>Hintayin ang host na magsimula.</p>`);
+    if (q.state === 'locked') return show(me + `<div class="qp-big" aria-hidden="true">📺</div><h1>Tingnan ang TV!</h1><p>${sent ? 'Naipadala mo ang sagot mo.' : 'Hindi ka nakaabot sa round na ito.'} Sunod na round, maya-maya.</p>`);
+    if (q.mode === 'buzz') {
+      if (sent) return show(me + `<button class="qp-buzz done" disabled>✓</button><h1>Napindot mo!</h1><p>Tingnan sa TV kung ikaw ang nauna.</p>`);
+      show(me + `<p>Round ${q.round}</p><button class="qp-buzz" id="qp-buzz" aria-label="Buzzer">PINDOT!</button>`);
+      const b = $('#qp-buzz');
+      b.addEventListener('pointerdown', e => { e.preventDefault(); send(''); }, { once: true });
+      return;
+    }
+    if (sent) return show(me + `<div class="qp-big" aria-hidden="true">📨</div><h1>Naipadala!</h1><p>"${esc(sent)}"</p><p>Hintayin ang lock in ng host.</p>`);
+    show(me + `<p>Round ${q.round}</p><h1>Ano ang sagot mo?</h1><input class="qp-ans" id="qp-ans" maxlength="60" autocomplete="off" placeholder="Isulat dito">
+      <button class="qp-btn" id="qp-send">Ipadala</button><p class="qp-err" id="qp-err" role="alert"></p>`);
+    const a = $('#qp-ans'), s = $('#qp-send');
+    a.onkeydown = e => { if (e.key === 'Enter') s.click(); };
+    s.onclick = () => { const v = a.value.replace(/\s+/g, ' ').trim().slice(0, 60); if (!v) { $('#qp-err').textContent = 'Isulat muna ang sagot'; return; } send(v); };
+    setTimeout(() => a.focus(), 60);
+  }
+  async function send(ans) {
+    if (S.sending || !S.q) return; S.sending = true;
+    const round = S.q.round;
+    if (S.q.mode === 'buzz') { buzz(60); const b = $('#qp-buzz'); if (b) b.classList.add('done'); }
+    try {
+      await gdoc().collection('hits').doc(hitKey()).set({ uid: auth.currentUser.uid, slot: S.me.slot, round, ans, at: firebase.firestore.FieldValue.serverTimestamp() });
+      S.sent[round] = ans || '✓';
+    } catch (e) {
+      // already answered this round (the rules allow one) or the round just closed
+      S.sent[round] = S.sent[round] || (ans || '✓');
+    }
+    S.sending = false; render();
+  }
+
+  auth.signInAnonymously().then(async () => {
+    const uid = auth.currentUser.uid;
+    try { const pd = await gdoc().collection('players').doc(uid).get(); if (pd.exists) S.me = { slot: (pd.data() || {}).slot, name: (pd.data() || {}).name || 'Player' }; } catch (e) { }
+    gdoc().onSnapshot(d => {
+      if (!d.exists) { ended('Tapos na ang game'); return; }
+      const x = d.data() || {};
+      if (!x.open || !(x.expires && x.expires.toMillis() > Date.now())) { ended('Tapos na ang game'); return; }
+      const first = !S.q;
+      S.q = { mode: x.mode === 'answer' ? 'answer' : 'buzz', round: x.round | 0, state: x.state || 'join', slots: Array.isArray(x.slots) ? x.slots : [] };
+      if (S.me && S.me.slot !== slot) { ended('Iba ang QR mo', 'Ang phone na ito ay naka-join na sa ibang player.'); return; }
+      if (!S.me) { if (first) joinScreen(); return; }
+      render();
+    }, () => ended('Tapos na ang game'));
+  }).catch(e => ended('Hindi makakonekta', /operation-not-allowed|admin-restricted/.test((e && e.code) || '') ? 'Hindi pa naka-on ang Anonymous sign-in sa Firebase.' : 'Check ang internet at i-refresh.'));
+})();
+</script>
+</body>
+</html>

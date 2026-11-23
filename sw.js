@@ -22,7 +22,7 @@ self.addEventListener('fetch', e => {
   // the list of free sound pads (read from GitHub) is kept too, so the pads still show offline
   if (url.hostname === 'api.github.com' && /\/contents\/sounds\/free$/.test(url.pathname)) { e.respondWith(networkFirst(req)); return; }
   if (!same && !FONT_HOSTS.includes(url.hostname)) return;          // YouTube, Firebase, Google, Worker: straight to the network
-  if (same && /\/(sing|remote)\.html$/.test(url.pathname)) return;     // guest pages and the remote are live-only
+  if (same && /\/(sing|remote|rsvp|quiz)\.html$/.test(url.pathname)) return;     // guest pages, quiz and the remote are live-only
   if (req.headers.has('range')) return;                                // streamed audio/video parts can't be saved
   const isMedia = /\.(mp3|m4a|ogg|wav|webm|woff2?)$/i.test(url.pathname) || FONT_HOSTS.includes(url.hostname);
   e.respondWith(isMedia ? cacheFirst(req) : networkFirst(req));
