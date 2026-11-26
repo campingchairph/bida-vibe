@@ -1378,6 +1378,12 @@ body.in-live .mbar { bottom: 0; padding-bottom: env(safe-area-inset-bottom); }
 .qz-rank li.first span { background: #fff8; }
 .qz-rank li.first em { color: var(--ink); }
 .qz-rank.big li { font-size: clamp(20px, 3.6vmin, 38px); }
+.qz-rank li.out { opacity: .45; text-decoration: line-through; }
+.qz-rank li.out em { color: #ff9b8a; text-decoration: none; }
+.qz-turn { width: min(720px, 100%); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 14px; padding: 12px 16px; border-radius: 16px; background: #ffffff1a; border: 2px dashed #ffffff55; }
+.qz-turn p { margin: 0; font: 800 clamp(16px, 2.6vmin, 26px)/1.2 var(--f); color: #fff; }
+.qz-turn p b { color: var(--gold); }
+.qz-turn div { display: flex; gap: 8px; flex-wrap: wrap; }
 .qz-count { font: 800 clamp(18px, 3vmin, 28px)/1.2 var(--f); color: #fff; }
 .qz-count b { color: var(--gold); font-size: 1.5em; }
 .qz-who { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }

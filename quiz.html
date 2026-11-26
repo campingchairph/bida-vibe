@@ -14,7 +14,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="bida.css?v=20261123a">
+<link rel="stylesheet" href="bida.css?v=20261126a">
 <style>
   html, body { background: var(--ink); color: #fff; }
   body { min-height: 100vh; min-height: 100dvh; font-size: 17px; }
@@ -36,6 +36,8 @@
   .qp-cd { font: 800 clamp(90px, 30vw, 150px)/1 var(--f2); color: var(--gold); }
   .qp-q { font-size: clamp(22px, 6.4vw, 30px) !important; }
   .qp-mc { width: 100%; display: grid; gap: 10px; }
+  .qp-opts { text-align: left; font-weight: 700; line-height: 1.5; margin: 0; }
+  .qp-q ~ .qp-buzz { width: min(60vw, 240px); }
   .qp-choice { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 64px; padding: 10px 14px; border: 3px solid #fff; border-radius: 16px; background: #ffffff14; color: #fff; font: 800 19px/1.2 var(--f); text-align: left; cursor: pointer; }
   .qp-choice b { flex: none; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; background: var(--gold); color: var(--ink); }
   .qp-choice:nth-child(2) b { background: var(--turq); color: #fff; } .qp-choice:nth-child(3) b { background: var(--magenta); color: #fff; } .qp-choice:nth-child(4) b { background: var(--leaf); color: #fff; }
@@ -53,8 +55,9 @@
    quiz.html?q=<game>&s=p1..p12 (one phone per QR) or s=all (anyone, when the host chose "Lahat").
    FAIR TIMING: this phone starts its own stopwatch the moment PINDOT (or the question) appears HERE, and sends
    the reaction time. Internet speed doesn't matter for the ranking; the result just has to arrive before Lock in.
-   Buzzer: "Handa… 3 2 1", then PINDOT at a random moment (tapping early = false start).
-   Sagot: the question and A-D choices (or a text box) appear after the countdown.
+   Buzzer: "Handa… 3 2 1", then the question with PINDOT ready, or (no question) PINDOT at a random moment
+   (tapping early = false start). The fastest buzz answers out loud on the TV side.
+   Paunahan Makasagot: the question and A-D choices (or a text box) appear after the countdown.
    firestore.rules checks the seat, the round and that the time is humanly possible. */
 (function () {
   'use strict';
@@ -110,7 +113,14 @@
     steps.forEach((n, i) => later(() => { if (S.arm && S.arm.round === r) { show(meTag() + `<p>${q.mode === 'buzz' ? 'Round ' + r : 'Tanong ' + r}</p><div class="qp-cd">${n}</div><p>Handa…</p>`); buzz(15); } }, i * 650));
     later(() => {
       if (!S.arm || S.arm.round !== r) return;
-      if (q.mode === 'buzz') {
+      if (q.mode === 'buzz' && q.qt) {                         // a prepared question: it IS the signal, so PINDOT is ready now
+        const opts = (q.opts || []).map((o, i) => [['A', 'B', 'C', 'D'][i], o]).filter(x => x[1]);
+        show(meTag() + `<p>Tanong ${r}</p><h1 class="qp-q">${esc(q.qt)}</h1>`
+          + (q.qtype === 'mc' && opts.length ? `<p class="qp-opts">${opts.map(([L, o]) => `<b>${L}.</b> ${esc(o)}`).join('<br>')}</p>` : '')
+          + `<button class="qp-buzz" id="qp-buzz" aria-label="Buzzer">PINDOT!</button><p id="qp-hint">Alam mo? Pindot! Sasabihin mo ang sagot.</p>`);
+        S.arm.phase = 'go'; S.arm.start = performance.now(); buzz(40);
+        $('#qp-buzz').addEventListener('pointerdown', onBuzz);
+      } else if (q.mode === 'buzz') {
         S.arm.phase = 'wait';
         show(meTag() + `<p>Round ${r}</p><button class="qp-buzz wait" id="qp-buzz" aria-label="Buzzer">HINTAY…</button><p id="qp-hint">Pindutin pag naging PINDOT!</p>`);
         $('#qp-buzz').addEventListener('pointerdown', onBuzz);
