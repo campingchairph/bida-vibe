@@ -140,9 +140,13 @@ function loadState() {
   const numMap = o => Object.fromEntries(Object.entries(o && typeof o === 'object' ? o : {}).filter(([k, v]) => /^[A-Za-z0-9_]{1,140}$/.test(k) && Number.isFinite(v)).slice(0, 500));
   const boolMap = o => Object.fromEntries(Object.entries(o && typeof o === 'object' ? o : {}).filter(([k, v]) => /^[A-Za-z0-9_]{1,140}$/.test(k) && typeof v === 'boolean').slice(0, 5000));
   BIDA.quiz = qz && /^[A-Za-z0-9]{24}$/.test(qz.id) && typeof qz.owner === 'string' && qz.exp > Date.now()
-    ? { id: qz.id, owner: qz.owner.slice(0, 128), exp: +qz.exp, sc: numMap(qz.sc), got: boolMap(qz.got) } : null;
-  BIDA.quizQs = (Array.isArray(BIDA.quizQs) ? BIDA.quizQs : []).slice(0, 100).map(q => ({ t: String((q && q.t) || '').slice(0, 200), type: q && q.type === 'text' ? 'text' : 'mc',
-    opts: [0, 1, 2, 3].map(k => String((q && Array.isArray(q.opts) && q.opts[k]) || '').slice(0, 60)), ans: String((q && q.ans) || (q && q.type === 'text' ? '' : 'A')).slice(0, 60) }));
+    ? { id: qz.id, owner: qz.owner.slice(0, 128), exp: +qz.exp, sc: numMap(qz.sc), got: boolMap(qz.got), qs: (Array.isArray(qz.qs) ? qz.qs : []).slice(0, 100).map(qzCleanQ) } : null;
+  BIDA.quizQs = (Array.isArray(BIDA.quizQs) ? BIDA.quizQs : []).slice(0, 100).map(qzCleanQ);
+  // the host's last category picks for "Set namin"
+  const qp = BIDA.quizPick && typeof BIDA.quizPick === 'object' ? BIDA.quizPick : {};
+  const pickOf = (v, ok) => (Array.isArray(v) ? v : []).filter(x => ok.includes(x));
+  BIDA.quizPick = { src: qp.src === 'own' ? 'own' : 'bank', who: pickOf(qp.who, ['k', 'a', 's']), lv: pickOf(qp.lv, [1, 2, 3]), th: pickOf(qp.th, ['f', 'b', 'o', 'w', 'g']),
+    ln: pickOf(qp.ln, ['e', 't']), n: [10, 15, 20, 30].includes(qp.n) ? qp.n : 15 };
   const rv = BIDA.rsvp;
   BIDA.rsvp = rv && /^[A-Za-z0-9]{24}$/.test(rv.id) && typeof rv.owner === 'string' && rv.exp > Date.now() ? { id: rv.id, owner: rv.owner.slice(0, 128), exp: +rv.exp } : null;
   const tv = BIDA.trialVia;
@@ -4032,7 +4036,8 @@ async function raffleGo() {
      Every correct answer scores 1 point automatically.
    Ending the game deletes it, so every QR link and joined phone stops working. */
 const QZ = { mode: 'buzz', who: 'slots', round: 0, state: 'join', slots: [], all: false, seats: {}, players: {}, hits: [], ok: {}, out: {}, reveal: false, won: '',
-  unsub: [], hitUnsub: null, hitRound: -1, spot: '', seen: null, drop: null, liveAt: 0, cdT: 0, setup: { mode: 'buzz', who: 'slots' } };
+  edit: false, unsub: [], hitUnsub: null, hitRound: -1, spot: '', seen: null, drop: null, liveAt: 0, cdT: 0,
+  setup: { step: 1, mode: 'buzz', who: 'slots', names: ['Team A', 'Team B', 'Team C'], picks: [] } };
 const qzSlotKey = i => 'p' + (i + 1);
 function qzValid() { const q = BIDA.quiz; return !!(q && AUTH.user && q.owner === AUTH.user.uid && q.exp > Date.now()); }
 function qzUrl(slot) { return new URL(`quiz.html?q=${BIDA.quiz.id}&s=${slot}`, location.href).href; }
@@ -4047,27 +4052,117 @@ function qzQReady(q) {
 }
 function qzScores() { return (BIDA.quiz && BIDA.quiz.sc) || {}; }
 function qzSave() { saveState(); }
+// the questions of the running game (picked from our set, or the host's own), fixed when the game starts
+const qzGameQs = () => (BIDA.quiz && Array.isArray(BIDA.quiz.qs) ? BIDA.quiz.qs : []);
+function qzCleanQ(q) {
+  return { t: String((q && q.t) || '').slice(0, 200), type: q && q.type === 'text' ? 'text' : 'mc',
+    opts: [0, 1, 2, 3].map(k => String((q && Array.isArray(q.opts) && q.opts[k]) || '').slice(0, 60)), ans: String((q && q.ans) || (q && q.type === 'text' ? '' : 'A')).slice(0, 60) };
+}
 
-/* -- setup: pick the game, the players, and the questions (used by both games) -- */
+/* -- our question set (quiz-bank.js): filter by category, best matches first -- */
+const QZ_CAT = {
+  who: { label: 'Para kanino?', opts: [['k', 'Kids'], ['a', 'Adults'], ['s', 'Seniors']] },
+  lv: { label: 'Gaano kahirap?', opts: [[1, 'Easy'], [2, 'Medium'], [3, 'Hard']] },
+  th: { label: 'Tema', opts: [['f', 'Pamilya'], ['b', 'Barkada'], ['o', 'Okasyon'], ['w', 'Trabaho'], ['g', 'Pinoy trivia']] },
+  ln: { label: 'Wika', opts: [['e', 'English'], ['t', 'Taglish']] }
+};
+const qzBank = () => (Array.isArray(window.BV_QBANK) ? window.BV_QBANK : []);
+// how many of the host's chosen categories a question matches (a category with nothing picked matches everything)
+function qzMatch(r, p) {
+  let n = 0;
+  if (!p.who.length || p.who.some(x => String(r[0]).includes(x))) n++;
+  if (!p.lv.length || p.lv.includes(r[1])) n++;
+  if (!p.th.length || p.th.includes(r[2])) n++;
+  if (!p.ln.length || p.ln.includes(r[3])) n++;
+  return n;
+}
+const qzExact = p => qzBank().reduce((a, r) => a + (qzMatch(r, p) === 4 ? 1 : 0), 0);
+// best matches first (random order among equals), then easy → hard so the game warms up
+function qzBankPick(p, n, keep) {
+  const used = new Set(keep || []);
+  const pool = qzBank().map((r, i) => ({ i, s: qzMatch(r, p), x: Math.random() })).filter(o => !used.has(o.i)).sort((a, b) => b.s - a.s || a.x - b.x);
+  return pool.slice(0, n).map(o => o.i).sort((a, b) => qzBank()[a][1] - qzBank()[b][1]);
+}
+// a bank row → a playable question, with the choices shuffled
+function qzFromBank(i) {
+  const r = qzBank()[i]; if (!r) return null;
+  const opts = [r[5], r[6], r[7], r[8]].map(String);
+  for (let k = opts.length - 1; k > 0; k--) { const j = Math.floor(Math.random() * (k + 1)); [opts[k], opts[j]] = [opts[j], opts[k]]; }
+  return qzCleanQ({ t: r[4], type: 'mc', opts, ans: QZ_L[opts.indexOf(String(r[5]))] });
+}
+function qzPick(k, v) {
+  const p = BIDA.quizPick, a = p[k], i = a.indexOf(v);
+  if (i >= 0) a.splice(i, 1); else a.push(v);
+  saveState(); quizSetup();
+}
+function qzSwap(n) {
+  const s = QZ.setup, next = qzBankPick(BIDA.quizPick, 1, s.picks)[0];
+  if (next == null) { toast('Wala nang ibang tanong na tugma'); return; }
+  s.picks[n] = next; quizSetup();
+}
+
+/* -- setup in 3 steps: 1 game + players, 2 where the questions come from, 3 check the list and start -- */
 function quizSetup() {
   if (qzValid()) { quizShow(); return; }
-  const s = QZ.setup, qs = qzQs();
-  if (!qs.length) qs.push({ t: '', type: 'mc', opts: ['', '', '', ''], ans: 'A' });
-  openSheet(`<div class="sheet-head"><h3>Quiz games</h3><button class="icon-btn" onclick="closeSheet()" aria-label="Close">${ic('x')}</button></div>
-    <div class="qz-pick" role="radiogroup" aria-label="Uri ng laro">
-      <button class="${s.mode === 'buzz' ? 'on' : ''}" role="radio" aria-checked="${s.mode === 'buzz'}" onclick="QZ.setup.mode='buzz';quizSetup()"><span aria-hidden="true">🔔</span><b>Buzzer</b><small>Unang pumindot ang sasagot. Kapag mali, puwedeng i-steal. Ikaw ang magbibigay ng points.</small></button>
-      <button class="${s.mode === 'answer' ? 'on' : ''}" role="radio" aria-checked="${s.mode === 'answer'}" onclick="QZ.setup.mode='answer';quizSetup()"><span aria-hidden="true">✍️</span><b>Paunahan Makasagot</b><small>Lahat sasagot sa phone. Bawat tamang sagot, may point. Automatic.</small></button></div>
-    <span class="field-label" style="display:block;margin-top:14px">Sino ang maglalaro?</span>
-    <div class="seg-ctrl seg-ctrl--light" role="group" style="margin-top:6px">
-      <button class="${s.who === 'slots' ? 'on' : ''}" onclick="QZ.setup.who='slots';quizSetup()">Specific players / teams</button>
-      <button class="${s.who === 'all' ? 'on' : ''}" onclick="QZ.setup.who='all';quizSetup()">Lahat (kahit ilan)</button></div>
-    ${s.who === 'slots' ? `<div class="field" style="margin-top:10px"><label for="qz-names">Isang pangalan bawat linya <small class="muted">(isang QR bawat isa, max 12)</small></label>
-      <textarea class="input" id="qz-names" rows="4" placeholder="hal.&#10;Team A&#10;Team B">${esc((QZ.slots.length ? QZ.slots.map(x => x.n) : ['Player 1', 'Player 2', 'Player 3', 'Player 4']).join('\n'))}</textarea></div>`
-      : '<p class="pro-small" style="text-align:left">Isang QR lang sa TV. Kahit ilan ang puwedeng sumali, ita-type nila ang pangalan nila.</p>'}
-    <span class="field-label" style="display:block;margin-top:14px">Mga tanong <small class="muted">(${qs.filter(qzQReady).length} ready${s.mode === 'buzz' ? ' · optional sa Buzzer' : ''})</small></span>
-      <div id="qz-qs">${qs.map((q, i) => qzQEditHTML(q, i)).join('')}</div>
-      <button class="btn btn--ghost btn--block" style="margin-top:8px" onclick="qzQAdd()">${ic('plus')}Dagdag tanong</button>
-    <button class="btn btn--chili btn--block" style="margin-top:14px" onclick="quizStart()">${ic('play')}${AUTH.user ? 'Simulan ang game' : 'Sign in para magsimula'}</button>`);
+  const s = QZ.setup, p = BIDA.quizPick, qs = qzQs();
+  const head = `<div class="sheet-head"><h3>Quiz games</h3><button class="icon-btn" onclick="closeSheet()" aria-label="Close">${ic('x')}</button></div>
+    <p class="qz-step">Hakbang ${s.step} ng 3</p>`;
+  if (s.step === 1) {
+    openSheet(head + `<span class="field-label">Anong laro?</span>
+      <div class="qz-pick" role="radiogroup" aria-label="Uri ng laro">
+        <button class="${s.mode === 'buzz' ? 'on' : ''}" role="radio" aria-checked="${s.mode === 'buzz'}" onclick="qzNames();QZ.setup.mode='buzz';quizSetup()"><span aria-hidden="true">🔔</span><b>Buzzer</b><small>Unang pumindot ang sasagot</small></button>
+        <button class="${s.mode === 'answer' ? 'on' : ''}" role="radio" aria-checked="${s.mode === 'answer'}" onclick="qzNames();QZ.setup.mode='answer';quizSetup()"><span aria-hidden="true">✍️</span><b>Paunahan Makasagot</b><small>Lahat sasagot sa phone</small></button></div>
+      <span class="field-label" style="display:block;margin-top:14px">Sino ang maglalaro?</span>
+      <div class="seg-ctrl seg-ctrl--light" role="group" style="margin-top:6px">
+        <button class="${s.who === 'slots' ? 'on' : ''}" onclick="qzNames();QZ.setup.who='slots';quizSetup()">Teams / players</button>
+        <button class="${s.who === 'all' ? 'on' : ''}" onclick="qzNames();QZ.setup.who='all';quizSetup()">Lahat (kahit ilan)</button></div>
+      ${s.who === 'slots' ? `<div class="field" style="margin-top:10px"><label for="qz-names">Isang pangalan bawat linya <small class="muted">(max 12)</small></label>
+        <textarea class="input" id="qz-names" rows="4" placeholder="Team A&#10;Team B">${esc(s.names.join('\n'))}</textarea></div>`
+        : '<p class="pro-small" style="text-align:left">Isang QR lang sa TV. Ita-type ng bawat isa ang pangalan nila.</p>'}
+      <button class="btn btn--chili btn--block" style="margin-top:14px" onclick="qzStep(2)">Susunod</button>`);
+    return;
+  }
+  if (s.step === 2) {
+    const chips = k => `<span class="field-label">${QZ_CAT[k].label}</span><div class="qz-chips2">${QZ_CAT[k].opts.map(([v, l]) =>
+      `<button class="${p[k].includes(v) ? 'on' : ''}" aria-pressed="${p[k].includes(v)}" onclick="qzPick('${k}',${typeof v === 'number' ? v : `'${v}'`})">${l}</button>`).join('')}</div>`;
+    const exact = qzExact(p), ready = qs.filter(qzQReady).length;
+    if (!qs.length) qs.push({ t: '', type: 'mc', opts: ['', '', '', ''], ans: 'A' });
+    openSheet(head + `<span class="field-label">Saan kukunin ang tanong?</span>
+      <div class="qz-pick" role="radiogroup" aria-label="Pinagmulan ng tanong">
+        <button class="${p.src === 'bank' ? 'on' : ''}" role="radio" aria-checked="${p.src === 'bank'}" onclick="BIDA.quizPick.src='bank';saveState();quizSetup()"><span aria-hidden="true">📚</span><b>Set namin</b><small>Pumili ng category</small></button>
+        <button class="${p.src === 'own' ? 'on' : ''}" role="radio" aria-checked="${p.src === 'own'}" onclick="BIDA.quizPick.src='own';saveState();quizSetup()"><span aria-hidden="true">✏️</span><b>Sarili ko</b><small>Ikaw ang gagawa</small></button></div>
+      ${p.src === 'bank' ? `<div class="qz-cats">${chips('who')}${chips('lv')}${chips('th')}${chips('ln')}</div>
+        <span class="field-label">Ilang tanong?</span>
+        <div class="seg-ctrl seg-ctrl--light" role="group">${[10, 15, 20, 30].map(n => `<button class="${p.n === n ? 'on' : ''}" onclick="BIDA.quizPick.n=${n};saveState();quizSetup()">${n}</button>`).join('')}</div>
+        <p class="qz-match">${exact >= p.n ? `<b>${exact}</b> na tanong ang tugma sa pinili mo` : `<b>${exact}</b> lang ang eksaktong tugma. Dadagdagan namin ng pinakamalapit.`}</p>`
+      : `<p class="pro-small" style="text-align:left">${ready} tanong ang ready.${s.mode === 'buzz' ? ' Puwede ring walang tanong sa Buzzer.' : ''}</p>
+        <div id="qz-qs">${qs.map((q, i) => qzQEditHTML(q, i)).join('')}</div>
+        <button class="btn btn--ghost btn--block" style="margin-top:8px" onclick="qzQAdd()">${ic('plus')}Dagdag tanong</button>`}
+      <div class="qz-nav"><button class="btn btn--ghost" onclick="qzStep(1)">Bumalik</button><button class="btn btn--chili" onclick="qzStep(3)">Susunod</button></div>`);
+    return;
+  }
+  // step 3: the final list
+  const list = p.src === 'bank' ? s.picks.map((i, n) => { const r = qzBank()[i]; return r ? `<li><span>${esc(r[4])}</span><em>${['', 'Easy', 'Medium', 'Hard'][r[1]]}</em>
+      <button class="icon-btn icon-btn--plain" onclick="qzSwap(${n})" aria-label="Palitan ang tanong ${n + 1}">${ic('refresh')}</button></li>` : ''; }).join('')
+    : qs.filter(qzQReady).map(q => `<li><span>${esc(q.t)}</span></li>`).join('');
+  openSheet(head + `<span class="field-label">${list ? 'Silipin ang mga tanong' : 'Walang tanong: Buzzer rounds lang'}</span>
+    ${list ? `<ol class="qz-prev">${list}</ol>` : ''}
+    <div class="qz-nav"><button class="btn btn--ghost" onclick="qzStep(2)">Bumalik</button>
+      <button class="btn btn--chili" onclick="quizStart()">${ic('play')}${AUTH.user ? 'Simulan ang game' : 'Sign in para magsimula'}</button></div>`);
+}
+function qzNames() {
+  const el = $('#qz-names'); if (!el) return;
+  QZ.setup.names = el.value.split(/\n/).map(x => x.replace(/\s+/g, ' ').trim().slice(0, 24)).filter(Boolean).slice(0, 12);
+}
+function qzStep(n) {
+  const s = QZ.setup, p = BIDA.quizPick;
+  if (s.step === 1) { qzNames(); if (s.who === 'slots' && !s.names.length) { toast('Maglagay ng kahit isang player o team'); return; } }
+  if (n === 3 && s.step === 2) {
+    if (p.src === 'bank') { s.picks = qzBankPick(p, p.n); if (!s.picks.length) { toast('Hindi ma-load ang mga tanong. I-refresh mo.'); return; } }
+    else if (s.mode === 'answer' && !qzQs().some(qzQReady)) { toast('Gumawa muna ng kahit isang tanong na may tamang sagot'); return; }
+  }
+  s.step = n; quizSetup();
+  $('#sheet')?.scrollTo?.(0, 0);
 }
 function qzQEditHTML(q, i) {
   return `<div class="qz-qe">
@@ -4089,10 +4184,11 @@ function qzQDel(i) { qzQs().splice(i, 1); saveState(); quizSetup(); }
 async function quizStart() {
   if (!authReady()) { toast('Hindi pa ready ang sign-in'); return; }
   if (!AUTH.user) { await signIn(); if (!AUTH.user) return; }
-  const s = QZ.setup;
-  const names = s.who === 'slots' ? ($('#qz-names')?.value || '').split(/\n/).map(x => x.replace(/\s+/g, ' ').trim().slice(0, 24)).filter(Boolean).slice(0, 12) : [];
-  if (s.who === 'slots' && !names.length) { toast('Maglagay ng kahit isang player o team'); return; }
-  if (s.mode === 'answer' && !qzQs().some(qzQReady)) { toast('Gumawa muna ng kahit isang tanong na may tamang sagot'); return; }
+  const s = QZ.setup, p = BIDA.quizPick;
+  const names = s.who === 'slots' ? s.names : [];
+  if (s.who === 'slots' && !names.length) { toast('Maglagay ng kahit isang player o team'); s.step = 1; quizSetup(); return; }
+  const gameQs = (p.src === 'bank' ? s.picks.map(qzFromBank) : qzQs().filter(qzQReady).map(qzCleanQ)).filter(Boolean);
+  if (s.mode === 'answer' && !gameQs.length) { toast('Walang tanong para sa game'); return; }
   const slots = names.map((n, i) => ({ k: qzSlotKey(i), n }));
   const db = vkFs(); if (!db) { toast('Hindi ma-load. I-refresh mo.'); return; }
   const abc = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
@@ -4102,8 +4198,9 @@ async function quizStart() {
     await db.collection('bv_quiz').doc(id).set({ owner: AUTH.user.uid, open: true, expires: firebase.firestore.Timestamp.fromMillis(exp), mode: s.mode, round: 0, state: 'join',
       slots, all: s.who === 'all', qt: '', qtype: '', opts: [], updated: firebase.firestore.FieldValue.serverTimestamp() });
   } catch (e) { toast(/permission/i.test(e.message) ? 'I-publish muna ang bagong Firestore rules' : 'Hindi nasimulan. Try ulit.'); return; }
-  BIDA.quiz = { id, owner: AUTH.user.uid, exp, sc: {}, aw: [] }; saveState();
-  Object.assign(QZ, { mode: s.mode, round: 0, state: 'join', slots, all: s.who === 'all', seats: {}, players: {}, hits: [], ok: {}, out: {}, reveal: false, won: '', spot: '', seen: null, drop: null, hitRound: -1 });
+  BIDA.quiz = { id, owner: AUTH.user.uid, exp, sc: {}, got: {}, qs: gameQs }; saveState();
+  s.step = 1;
+  Object.assign(QZ, { mode: s.mode, round: 0, state: 'join', slots, all: s.who === 'all', seats: {}, players: {}, hits: [], ok: {}, out: {}, reveal: false, won: '', edit: false, spot: '', seen: null, drop: null, hitRound: -1 });
   closeSheet(); quizListen(); quizShow();
 }
 function quizListen() {
@@ -4149,7 +4246,7 @@ function quizHitsListen() {
 }
 const qzName = h => (QZ.players[h.uid] && QZ.players[h.uid].name) || ((QZ.slots.find(s => s.k === h.slot) || {}).n) || 'Player';
 const qzNorm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
-const qzCurQ = () => qzQs().filter(qzQReady)[QZ.round - 1];
+const qzCurQ = () => qzGameQs()[QZ.round - 1];
 function qzCorrect(h) {
   if (h.id in QZ.ok) return QZ.ok[h.id];
   const q = qzCurQ(); if (!q) return false;
@@ -4196,9 +4293,9 @@ function quizRender() {
         <div class="qz-chips">${QZ.slots.map(s => `<button class="${s.k === k ? 'cur' : ''} ${QZ.seats[s.k] ? 'on' : ''}" onclick="quizSpot('${s.k}')">${QZ.seats[s.k] ? '✓ ' : ''}${esc(s.n)}</button>`).join('')}</div>
         <p class="qz-sub">${done}/${QZ.slots.length} naka-join. I-tap ang pangalan para ipakita ang QR niya.</p>`;
     }
-    acts = `<button class="btn btn--gold btn--lg" onclick="quizRound()" ${joined.length ? '' : 'disabled'}>${ic('play')}${QZ.mode === 'buzz' && !qzQs().some(qzQReady) ? 'Simulan ang round 1' : 'Unang tanong'}</button>`;
+    acts = `<button class="btn btn--gold btn--lg" onclick="quizRound()" ${joined.length ? '' : 'disabled'}>${ic('play')}${qzGameQs().length ? 'Unang tanong' : 'Simulan ang round 1'}</button>`;
   } else {
-    const nQ = qzQs().filter(qzQReady).length, q = qzCurQ(), counting = QZ.state === 'live' && Date.now() - QZ.liveAt < 2200;
+    const nQ = qzGameQs().length, q = qzCurQ(), counting = QZ.state === 'live' && Date.now() - QZ.liveAt < 2200;
     const showAns = QZ.mode === 'answer' ? QZ.state === 'locked' : QZ.reveal, more = QZ.round < nQ;
     const ansTxt = q ? (q.type === 'mc' ? `${q.ans}. ${q.opts[QZ_L.indexOf(q.ans)]}` : q.ans) : '';
     const head = !q ? `<h2 class="qz-h">Round ${QZ.round}</h2>`
@@ -4207,16 +4304,15 @@ function quizRender() {
     const list = (arr, n) => `<ol class="qz-rank big">${arr.slice(0, n).map((h, i) => `<li class="${i ? '' : 'first'}"><span>${i + 1}</span><b>${esc(qzName(h))}</b><em>${qzFmt(h.rt)}</em></li>`).join('')}</ol>`;
     if (QZ.mode === 'buzz' && !counting) {
       // the fastest buzz answers out loud; a wrong answer passes the turn to the next fastest (steal)
+      // ONE clear line: who answers now, with the two buttons. The steal line-up is a small line under it.
       const turn = qzTurn(), won = QZ.won && QZ.hits.find(h => h.id === QZ.won);
-      const rank = `<ol class="qz-rank big">${QZ.hits.slice(0, 8).map((h, i) => `<li class="${QZ.out[h.id] ? 'out' : h === turn || h === won ? 'first' : ''}"><span>${i + 1}</span><b>${esc(qzName(h))}</b>
-        <em>${QZ.out[h.id] ? '✗ Mali' : h === won ? '✓ Tama!' : h === turn ? (i ? 'Steal!' : 'Sasagot') : qzFmt(h.rt)}</em></li>`).join('')}</ol>`;
-      const turnBox = won ? `<div class="qz-turn"><p>✓ Tama si <b>${esc(qzName(won))}</b>! +1</p></div>` : turn ? `<div class="qz-turn"><p>${QZ.hits.indexOf(turn) ? 'Steal' : 'Sasagot'}: <b>${esc(qzName(turn))}</b></p>
-          <div><button class="btn btn--leaf" onclick="quizRight()">✓ Tama +1</button><button class="btn btn--chili" onclick="quizSteal()">✗ Mali${QZ.hits.length > QZ.hits.indexOf(turn) + 1 ? ', steal' : ''}</button></div></div>`
-        : QZ.hits.length ? '<p class="qz-sub">Wala nang puwedeng mag-steal.</p>' : '';
-      const ansLine = !q ? '' : showAns ? `<p class="qz-ans">Tamang sagot: <b>${esc(ansTxt)}</b></p>`
-        : `<button class="btn btn--ghost btn--sm sb-light" onclick="QZ.reveal=true;quizRender()">Ipakita ang sagot</button>`;
-      main = head + (QZ.hits.length ? rank : `<p class="tl-empty">${QZ.state === 'live' ? 'Pindot na sa phone!' : 'Walang pumindot.'}</p>`) + turnBox + ansLine
-        + '<p class="qz-sub">Puwede mo ring baguhin ang points sa score sa gilid.</p>';
+      const turnBox = won ? `<div class="qz-now ok">✓ Tama si <b>${esc(qzName(won))}</b>! +1</div>`
+        : turn ? `<div class="qz-now">${QZ.hits.indexOf(turn) ? 'Steal' : 'Sasagot'}: <b>${esc(qzName(turn))}</b></div>
+          <div class="qz-judge"><button class="btn btn--leaf btn--lg" onclick="quizRight()">✓ Tama +1</button><button class="btn btn--chili btn--lg" onclick="quizSteal()">✗ Mali${QZ.hits.length > QZ.hits.indexOf(turn) + 1 ? ', steal' : ''}</button></div>`
+        : QZ.hits.length ? '<div class="qz-now">Walang nakasagot nang tama</div>'
+        : `<p class="tl-empty">${QZ.state === 'live' ? 'Pindot na sa phone!' : 'Walang pumindot.'}</p>`;
+      const order = QZ.hits.length > 1 ? `<p class="qz-order">${QZ.hits.slice(0, 8).map((h, i) => `<span class="${QZ.out[h.id] ? 'out' : h === turn || h === won ? 'cur' : ''}">${i + 1}. ${esc(qzName(h))}</span>`).join('')}</p>` : '';
+      main = head + turnBox + order + (q && showAns ? `<p class="qz-ans">Tamang sagot: <b>${esc(ansTxt)}</b></p>` : '');
       acts = QZ.state === 'live' ? `<button class="btn btn--chili btn--lg" onclick="quizLock()">${ic('lock')}Stop</button>`
         : `<button class="btn btn--gold btn--lg" onclick="quizRound()">${ic('play')}${more ? 'Susunod na tanong' : `Round ${QZ.round + 1}`}</button>`;
     } else if (QZ.state === 'live') {
@@ -4232,18 +4328,24 @@ function quizRender() {
       acts = more ? `<button class="btn btn--gold btn--lg" onclick="quizRound()">${ic('play')}Susunod na tanong</button>` : `<span class="qz-sub">Tapos na ang mga tanong! Tingnan ang score.</span>`;
     }
   }
-  // scoreboard on the side
+  // the score: a small strip at the bottom. The − / + buttons only show after "I-edit ang score" (Menu).
   const sc = qzScores(), rows = joined.map(([u, p]) => ({ u, n: p.name, s: sc[u] || 0 })).sort((a, b) => b.s - a.s || a.n.localeCompare(b.n));
-  const side = `<aside class="qz-side"><h3>Score</h3>${rows.length ? `<ol>${rows.map((r, i) => `<li class="${i === 0 && r.s > 0 ? 'lead' : ''}"><b>${esc(r.n)}</b>
-      ${QZ.mode === 'buzz' ? `<button onclick="quizPt('${r.u}',-1)" aria-label="Bawas kay ${esc(r.n)}">−</button>` : ''}<span>${r.s}</span>${QZ.mode === 'buzz' ? `<button onclick="quizPt('${r.u}',1)" aria-label="Dagdag kay ${esc(r.n)}">+</button>` : ''}</li>`).join('')}</ol>` : '<p>Wala pang player.</p>'}</aside>`;
-  b.innerHTML = `<div class="qz-wrap"><div class="qz">${main}</div>${side}</div><div class="tl-actions">${acts}
-      <button class="btn btn--ghost btn--sm sb-light" onclick="quizEnd()">Tapusin ang game</button></div>`;
+  const strip = QZ.state === 'join' || !rows.length ? '' : `<div class="qz-score ${QZ.edit ? 'edit' : ''}">${rows.map((r, i) => `<span class="${i === 0 && r.s > 0 ? 'lead' : ''}">
+      ${QZ.edit ? `<button onclick="quizPt('${r.u}',-1)" aria-label="Bawas kay ${esc(r.n)}">−</button>` : ''}<b>${esc(r.n)}</b><em>${r.s}</em>${QZ.edit ? `<button onclick="quizPt('${r.u}',1)" aria-label="Dagdag kay ${esc(r.n)}">+</button>` : ''}</span>`).join('')}
+      ${QZ.edit ? '<button class="qz-score-done" onclick="QZ.edit=false;quizRender()">Tapos</button>' : ''}</div>`;
+  // extra actions live in one Menu so the screen stays simple
+  const cq = QZ.state !== 'join' && QZ.mode === 'buzz' && !QZ.reveal ? qzCurQ() : null;
+  const menu = `<details class="qz-menu"><summary>Menu</summary><div>
+      ${cq ? '<button onclick="QZ.reveal=true;quizRender()">Ipakita ang sagot</button>' : ''}
+      ${rows.length && QZ.state !== 'join' ? `<button onclick="QZ.edit=!QZ.edit;quizRender()">${QZ.edit ? 'Itago ang − / +' : 'I-edit ang score'}</button>` : ''}
+      <button onclick="quizEnd()">Tapusin ang game</button></div></details>`;
+  b.innerHTML = `<div class="qz-wrap">${menu}<div class="qz">${main}</div>${strip}</div><div class="tl-actions">${acts}</div>`;
   $$('.qz-code').forEach(el => qrCanvas(qzUrl(el.dataset.qr), 520).then(c => { el.innerHTML = ''; el.appendChild(c); }).catch(() => { el.textContent = 'QR'; }));
 }
 function quizUpdate(data) { if (!qzValid()) return Promise.resolve(); return qzDoc().update({ ...data, updated: firebase.firestore.FieldValue.serverTimestamp() }).catch(() => toast('Hindi na-update. Check ang internet.')); }
 function quizRound() {
   QZ.ok = {}; QZ.hits = []; QZ.out = {}; QZ.reveal = false; QZ.won = '';
-  const next = QZ.round + 1, q = qzQs().filter(qzQReady)[next - 1];
+  const next = QZ.round + 1, q = qzGameQs()[next - 1];
   if (QZ.mode === 'answer' && !q) { toast('Wala nang tanong'); return; }
   // the phones get the question and the choices, NEVER the answer. Buzzer rounds after the last question have none.
   if (q) quizUpdate({ round: next, state: 'live', qt: q.t.slice(0, 200), qtype: q.type, opts: q.type === 'mc' ? q.opts.map(o => String(o || '').slice(0, 60)) : [] });
@@ -5612,7 +5714,7 @@ Object.assign(window, { toggleView, setView, tvShow, henyoSetup, henyoCat, henyo
   BIDA_CONFIG, $, enterApp, showLanding, goTab, setEv, pickEventType,
   moveSeg, resetProgram, editSeg, saveSeg, deleteSeg, pickKind, pickMin, toggleDone,
   setCard, resetCard, downloadCard, shareCard,
-  openReceipt, copyRefLink, quizSetup, quizStart, quizShow, quizRound, quizLock, quizMark, quizEnd, quizSpot, quizPt, quizRight, quizSteal,qzQSet, qzQOpt, qzQType, qzQAdd, qzQDel, QZ, rsvpSheet, rsvpStart, rsvpShare, rsvpCopy, rsvpDel, rsvpToRaffle, rsvpStop, rafflePicked, raffleClearPicked, quickAddGame, cardThemeSheet, cardPickTheme, trialStart, welPickDate, welOpt, fitToEnd, tvGuideGo, tvGuideRemote, shareTrialLink, openReferrals, revokeTrial, actRaffle, rmtKick, welType, welSet, welGo, welDone, cleanNames, vkPlayBtn, vkReserve, vkPickAv, vkPickCam, vkReserveGo, vkQMove, vkQDel, vkScoreToggle, braveCopy, vkFind, vkStart, vkClose, vkNext, vkFullscreen, vkAddMine,
+  openReceipt, copyRefLink, quizSetup, quizStart, quizShow, quizRound, quizLock, quizMark, quizEnd, quizSpot, quizPt, quizRight, quizSteal, qzPick, qzSwap, qzStep, qzNames,qzQSet, qzQOpt, qzQType, qzQAdd, qzQDel, QZ, rsvpSheet, rsvpStart, rsvpShare, rsvpCopy, rsvpDel, rsvpToRaffle, rsvpStop, rafflePicked, raffleClearPicked, quickAddGame, cardThemeSheet, cardPickTheme, trialStart, welPickDate, welOpt, fitToEnd, tvGuideGo, tvGuideRemote, shareTrialLink, openReferrals, revokeTrial, actRaffle, rmtKick, welType, welSet, welGo, welDone, cleanNames, vkPlayBtn, vkReserve, vkPickAv, vkPickCam, vkReserveGo, vkQMove, vkQDel, vkScoreToggle, braveCopy, vkFind, vkStart, vkClose, vkNext, vkFullscreen, vkAddMine,
   vkAdminAdd, vkAdminImport, vkAdminEdit, vkAdminDelete, vkAdminFind, vkAdminPage, vkAdminDup, vkSetLetter, vkSetArtist, vkMode, vkDelMine, admSel, admSelPage, admSelClear, admDelSel, admByArtist, admArtistList, admDelArtist, vkClearFilter, vkPickArtist, vkArtistList, vkSetArtistIdx, vkMakeRoom, vkShareRoom, vkCloseRoom, vkShowQR, vkDownloadQR,
   setGameFilter, openGame, playSteps, checkMat, addGameToProgram,
   playSound, uploadSounds, delSound, addSoundClick, micRetryNow, adminTier, adminUpload, adminPatch, adminRename, adminDelete, ghSaveToken, ghChangeToken, ghUpload, ghRename, ghMove, ghDelete, GH_retry,
