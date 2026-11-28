@@ -2857,26 +2857,43 @@ async function admDelSel(w) {
   if (!await askConfirm(`Burahin ang ${sel.length} song${sel.length === 1 ? '' : 's'} sa ${ADM[w].name} library? Hindi na maibabalik.`, 'Burahin')) return;
   admRemove(w, sel, `${ADM[w].name}: remove ${sel.length} songs`);
 }
-// Delete by artist: a sheet with every artist and how many songs each has
+// Delete by artist: a checklist of every artist (with song counts). Tick as many as you like, then delete them all at once.
 function admByArtist(w) {
   const m = new Map();
   ADM[w].lib().forEach(s => { const k = vkNorm(s.a) || '-'; const g = m.get(k) || { name: s.a || '(walang artist)', codes: [] }; g.codes.push(s.c); m.set(k, g); });
-  ADM.artists = [...m.values()].sort((a, b) => a.name.localeCompare(b.name)); ADM.artW = w;
+  ADM.artists = [...m.values()].sort((a, b) => a.name.localeCompare(b.name)); ADM.artW = w; ADM.artSel = new Set(); ADM.artShown = [];
   openSheet(`<div class="sheet-head"><div><span class="kicker">Admin · ${ADM[w].name}</span><h3>Delete by artist</h3></div><button class="icon-btn" onclick="closeSheet()" aria-label="Close">${ic('x')}</button></div>
+    <p class="muted" style="margin-bottom:8px">I-tick ang mga artist na buburahin, tapos isang pindot lang.</p>
     <input class="input" id="adm-art-q" placeholder="Search artist" autocomplete="off" oninput="admArtistList(this.value)">
-    <ul class="art-list" id="adm-art-list"></ul>`);
+    <ul class="art-list art-check" id="adm-art-list"></ul>
+    <div class="adm-art-bar" id="adm-art-bar"></div>`);
   admArtistList('');
 }
 function admArtistList(q) {
   const k = vkNorm(q), list = ADM.artists.map((a, i) => ({ ...a, i })).filter(a => !k || vkNorm(a.name).includes(k));
-  $('#adm-art-list').innerHTML = list.map(a => `<li><button onclick="admDelArtist(${a.i})"><b>${esc(a.name)}</b><small>${a.codes.length} song${a.codes.length === 1 ? '' : 's'} · Delete</small></button></li>`).join('')
+  ADM.artShown = list.map(a => a.i);
+  $('#adm-art-list').innerHTML = list.map(a => `<li><label class="${ADM.artSel.has(a.i) ? 'on' : ''}"><input type="checkbox" ${ADM.artSel.has(a.i) ? 'checked' : ''} onchange="admArtTick(${a.i},this.checked,this)">
+      <b>${esc(a.name)}</b><small>${a.codes.length} song${a.codes.length === 1 ? '' : 's'}</small></label></li>`).join('')
     || '<li class="muted" style="padding:12px 4px">Walang ganyang artist.</li>';
+  admArtBar();
 }
-async function admDelArtist(i) {
-  const a = ADM.artists[i], w = ADM.artW; if (!a) return;
+function admArtTick(i, on, el) { if (on) ADM.artSel.add(i); else ADM.artSel.delete(i); el?.closest('label')?.classList.toggle('on', on); admArtBar(); }
+// "Select all shown" respects the search, so you can search a name and tick every match at once
+function admArtAll(on) { ADM.artShown.forEach(i => on ? ADM.artSel.add(i) : ADM.artSel.delete(i)); admArtistList($('#adm-art-q')?.value || ''); }
+function admArtBar() {
+  const bar = $('#adm-art-bar'); if (!bar) return;
+  const n = ADM.artSel.size, songs = [...ADM.artSel].reduce((t, i) => t + ((ADM.artists[i] || {}).codes || []).length, 0);
+  const allShown = ADM.artShown.length && ADM.artShown.every(i => ADM.artSel.has(i));
+  bar.innerHTML = `<button class="btn btn--ghost btn--sm" onclick="admArtAll(${!allShown})">${allShown ? 'Alisin ang tick sa nakikita' : `Select lahat ng nakikita (${ADM.artShown.length})`}</button>
+    <button class="btn btn--chili" ${n ? '' : 'disabled'} onclick="admDelArtists()">${ic('trash')}${n ? `Burahin ${n} artist${n === 1 ? '' : 's'} · ${songs} song${songs === 1 ? '' : 's'}` : 'Pumili ng artist'}</button>`;
+}
+async function admDelArtists() {
+  const w = ADM.artW, picked = [...ADM.artSel].map(i => ADM.artists[i]).filter(Boolean); if (!picked.length) return;
+  const codes = picked.flatMap(a => a.codes), names = picked.map(a => a.name);
+  const who = names.length <= 3 ? names.join(', ') : `${names.slice(0, 3).join(', ')} at ${names.length - 3} pa`;
   closeSheet();
-  if (!await askConfirm(`Burahin lahat ng ${a.codes.length} song${a.codes.length === 1 ? '' : 's'} ni ${a.name} sa ${ADM[w].name} library?`, 'Burahin lahat')) return;
-  admRemove(w, a.codes, `${ADM[w].name}: remove all songs by ${a.name}`);
+  if (!await askConfirm(`Burahin ang ${codes.length} song${codes.length === 1 ? '' : 's'} ng ${names.length} artist${names.length === 1 ? '' : 's'} (${who}) sa ${ADM[w].name} library? Hindi na maibabalik.`, 'Burahin lahat')) return;
+  admRemove(w, codes, `${ADM[w].name}: remove all songs by ${names.length} artist${names.length === 1 ? '' : 's'}`);
 }
 
 // Admin: import playlists, delete songs, remove duplicates
@@ -5783,7 +5800,7 @@ Object.assign(window, { toggleView, setView, tvShow, henyoSetup, henyoCat, henyo
   moveSeg, resetProgram, editSeg, saveSeg, deleteSeg, pickKind, pickMin, toggleDone,
   setCard, resetCard, downloadCard, shareCard,
   openReceipt, copyRefLink, quizSetup, quizStart, quizShow, quizRound, quizLock, quizMark, quizEnd, quizSpot, quizPt, quizRight, quizSteal, quizReveal, qzPick, qzSwap, qzStep, qzNames,qzQSet, qzQOpt, qzQType, qzQAdd, qzQDel, QZ, rsvpSheet, rsvpStart, rsvpShare, rsvpCopy, rsvpDel, rsvpToRaffle, rsvpStop, rafflePicked, raffleClearPicked, quickAddGame, cardThemeSheet, cardPickTheme, trialStart, welPickDate, welOpt, fitToEnd, tvGuideGo, tvGuideRemote, shareTrialLink, openReferrals, revokeTrial, actRaffle, rmtKick, welType, welSet, welGo, welDone, cleanNames, vkPlayBtn, vkReserve, vkPickAv, vkPickCam, vkReserveGo, vkQMove, vkQDel, vkScoreToggle, braveCopy, vkFind, vkStart, vkClose, vkNext, vkFullscreen, vkAddMine,
-  vkAdminAdd, vkAdminImport, vkAdminEdit, vkAdminDelete, vkAdminFind, vkAdminPage, vkAdminDup, vkSetLetter, vkSetArtist, vkMode, vkDelMine, admSel, admSelPage, admSelClear, admDelSel, admByArtist, admArtistList, admDelArtist, vkClearFilter, vkPickArtist, vkArtistList, vkSetArtistIdx, vkMakeRoom, vkShareRoom, vkCloseRoom, vkShowQR, vkDownloadQR,
+  vkAdminAdd, vkAdminImport, vkAdminEdit, vkAdminDelete, vkAdminFind, vkAdminPage, vkAdminDup, vkSetLetter, vkSetArtist, vkMode, vkDelMine, admSel, admSelPage, admSelClear, admDelSel, admByArtist, admArtistList, admArtTick, admArtAll, admDelArtists, vkClearFilter, vkPickArtist, vkArtistList, vkSetArtistIdx, vkMakeRoom, vkShareRoom, vkCloseRoom, vkShowQR, vkDownloadQR,
   setGameFilter, openGame, playSteps, checkMat, addGameToProgram,
   playSound, uploadSounds, delSound, addSoundClick, micRetryNow, adminTier, adminUpload, adminPatch, adminRename, adminDelete, ghSaveToken, ghChangeToken, ghUpload, ghRename, ghMove, ghDelete, GH_retry,
   addYouTube, playYouTube, delYouTube, togglePlaylist, loadLocal, playLocal, playMusicFile, delMusicFile, mlAdd, mlFind, mlPage, mlAdminImport, mlAdminDelete, mlAdminFind, mlAdminAdd, mlSetCatSel, mlCatDone, ML_PICK, mlSetCat, plSetCat, plPlay, mlAdminDedupe, vkAdminDedupe, spPlay, spLogin, musicToggle, musicSkip, setMaster, setDuck, fadeTo, fadeToggle, duckDown, duckUp,

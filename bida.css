@@ -523,6 +523,15 @@ body.in-live .pl-panel { bottom: calc(var(--bar-h) + env(safe-area-inset-bottom)
 .art-list button b { font: 800 15px/1.2 var(--f); }
 .art-list button small { font: 700 12.5px/1 var(--f); color: var(--ink-3); flex: none; }
 .art-list button.on { background: var(--gold); }
+/* admin: delete-by-artist checklist */
+.art-check { max-height: 48vh; }
+.art-check label { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 2px solid var(--ink); border-radius: 12px; background: #fff; color: var(--ink); cursor: pointer; }
+.art-check label.on { background: #FFE3DC; border-color: var(--chili); }
+.art-check input { width: 22px; height: 22px; flex: none; accent-color: var(--chili); }
+.art-check b { flex: 1; min-width: 0; font: 800 15px/1.2 var(--f); overflow-wrap: anywhere; }
+.art-check small { font: 700 12.5px/1 var(--f); color: var(--ink-3); flex: none; }
+.adm-art-bar { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; align-items: center; margin-top: 10px; padding-top: 10px; background: inherit; border-top: 1px solid #0001; }
+.adm-art-bar .btn--chili { flex: 1 1 auto; }
 @media (min-width: 600px) { .vk-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; } }
 .vk-list li { padding: 6px 8px; gap: 8px; }
 .vk-list .vk-c { min-width: 48px; font-size: 12.5px; padding: 5px 5px; }
