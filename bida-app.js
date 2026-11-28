@@ -3672,6 +3672,8 @@ function vkSinger() {
   const k = it.id + '|' + (it.ph ? 'p' + it.mo : it.av);
   if (el.dataset.k === k && !el.hidden) return;         // same singer: keep the animation running
   el.dataset.k = k;
+  el.classList.toggle('body', vkPhotoBody(it.ph));
+  if (vkPhotoBody(it.ph)) { el.innerHTML = vkPuppet(it.ph, it.mo); el.hidden = false; return; }
   el.innerHTML = `<div class="vk-sm-wrap">
       <svg class="vk-sm" viewBox="0 0 120 200" aria-hidden="true">
         ${['#FFF6E5" stroke-width="15', '#1E1A16" stroke-width="7'].map(st => `<g fill="none" stroke="${st}" stroke-linecap="round" stroke-linejoin="round">
@@ -3684,6 +3686,44 @@ function vkSinger() {
     </div>
     <div class="vk-notes" aria-hidden="true"><i>♪</i><i>♫</i><i>♪</i><i>♬</i><i>♫</i></div>`;
   el.hidden = false;
+}
+
+/* Half-body singer: the photo is cut along the pose the camera guide asked for (VK_POSE), like a paper
+   puppet. The whole body sways from the hips, the head bobs from the neck, the arms pump from the
+   shoulders, and a mic sits in the right hand by the mouth. Each piece is the same photo, clipped. */
+function vkPuppet(ph, mo) {
+  const P = VK_POSE, img = `<image href="${ph}" x="0" y="0" width="${P.W}" height="${P.H}" preserveAspectRatio="none"/>`;
+  const rot = (deg, [cx, cy], dur, begin = '0s') => `<animateTransform attributeName="transform" type="rotate" values="${-deg} ${cx} ${cy};${deg} ${cx} ${cy};${-deg} ${cx} ${cy}" dur="${dur}" begin="${begin}" repeatCount="indefinite" calcMode="spline" keySplines=".45 0 .55 1;.45 0 .55 1"/>`;
+  const h = P.head, [mx, my] = P.mouth, [hx, hy] = P.handR, [cx, cy] = P.mic;
+  const armL = 'M66 134L62 170H12L2 146L28 50L52 42L68 50L66 92L44 138Z', armR = 'M134 134L138 170H188L198 146L172 50L148 42L132 50L134 92L156 138Z';
+  return `<svg class="vk-pup" viewBox="-24 -14 248 282" aria-hidden="true">
+      <defs>
+        <clipPath id="vkp-t"><path d="M58 128L84 104H116L142 128L156 262H44Z"/></clipPath>
+        <clipPath id="vkp-h"><ellipse cx="${h.cx}" cy="${h.cy}" rx="${h.rx + 6}" ry="${h.ry + 6}"/></clipPath>
+        <clipPath id="vkp-l"><path d="${armL}"/></clipPath>
+        <clipPath id="vkp-r"><path d="${armR}"/></clipPath>
+      </defs>
+      <g>${rot(5, P.hip, '1.8s')}
+        <g clip-path="url(#vkp-t)">${img}</g>
+        <path class="vk-pup-ink" d="M58 128L84 104H116L142 128L156 262H44Z"/>
+        <g>${rot(6, P.neck, '.9s')}
+          <g clip-path="url(#vkp-h)">${img}</g>
+          <ellipse class="vk-pup-ink" cx="${h.cx}" cy="${h.cy}" rx="${h.rx + 6}" ry="${h.ry + 6}"/>
+          <svg x="${mx - 20}" y="${my - 12}" width="40" height="24" viewBox="0 0 60 36" overflow="visible">${(VK_MOUTHS.find(m => m.id === mo) || VK_MOUTHS[0]).svg}</svg>
+        </g>
+        <g>${rot(8, P.shL, '.9s')}
+          <g clip-path="url(#vkp-l)">${img}</g><path class="vk-pup-ink" d="${armL}"/>
+        </g>
+        <g>${rot(4, P.shR, '.9s', '.45s')}
+          <g clip-path="url(#vkp-r)">${img}</g><path class="vk-pup-ink" d="${armR}"/>
+          <path d="M${cx + 6} ${cy - 4}L${hx - 4} ${hy + 6}" stroke="#1E1A16" stroke-width="9" stroke-linecap="round"/>
+          <path d="M${cx + 6} ${cy - 4}L${hx - 4} ${hy + 6}" stroke="#5F5E5A" stroke-width="5" stroke-linecap="round"/>
+          <circle cx="${cx}" cy="${cy}" r="11" fill="#5F5E5A" stroke="#1E1A16" stroke-width="3"/>
+          <path d="M${cx - 7} ${cy - 3}H${cx + 7}M${cx - 7} ${cy + 3}H${cx + 7}" stroke="#1E1A16" stroke-width="1.5"/>
+        </g>
+      </g>
+    </svg>
+    <div class="vk-notes" aria-hidden="true"><i>♪</i><i>♫</i><i>♪</i><i>♬</i><i>♫</i></div>`;
 }
 
 // Little sound effects for the singer intro (made in the browser, so they always work)

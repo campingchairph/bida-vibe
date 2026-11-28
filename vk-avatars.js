@@ -63,9 +63,32 @@
   /* ---- Singer photo: taken with the camera only (no file upload), tiny JPEG kept as a data URL ---- */
   const PH_MAX = 16000;
   window.vkPhotoOk = ph => typeof ph === 'string' && ph.length <= PH_MAX && /^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/.test(ph);
-  // Photo if there is a valid one, otherwise the cartoon avatar
+  // Half-body photos are taller than wide (160×208); old face photos are square. Read the size from the
+  // JPEG header (no loading needed), so the app knows which one it has.
+  const bodyCache = new Map();
+  window.vkPhotoBody = ph => {
+    if (!window.vkPhotoOk(ph)) return false;
+    if (bodyCache.has(ph)) return bodyCache.get(ph);
+    let body = false;
+    try {
+      const b = atob(ph.slice(ph.indexOf(',') + 1, ph.indexOf(',') + 1 + 2400).replace(/=+$/, '').slice(0, 2400 - 2400 % 4));
+      for (let i = 2; i < b.length - 8; i++) {
+        const m = b.charCodeAt(i + 1);
+        if (b.charCodeAt(i) === 0xFF && (m === 0xC0 || m === 0xC2)) {
+          const h = b.charCodeAt(i + 5) * 256 + b.charCodeAt(i + 6), w = b.charCodeAt(i + 7) * 256 + b.charCodeAt(i + 8);
+          body = h > w * 1.1; break;
+        }
+      }
+    } catch (e) { }
+    if (bodyCache.size > 300) bodyCache.clear();
+    bodyCache.set(ph, body); return body;
+  };
+  // Photo if there is a valid one, otherwise the cartoon avatar. A half-body photo shows just the head here
+  // (zoomed in), so small round pictures still look like a face.
   window.vkFace = (it, size) => it && window.vkPhotoOk(it.ph)
-    ? `<img class="vk-ph" src="${it.ph}" width="${size}" height="${size}" alt="">`
+    ? (window.vkPhotoBody(it.ph)
+      ? `<span class="vk-ph vk-ph-body" style="width:${size}px;height:${size}px;background-image:url(${it.ph})" role="img" aria-label=""></span>`
+      : `<img class="vk-ph" src="${it.ph}" width="${size}" height="${size}" alt="">`)
     : window.vkAvatar(it && it.av, size);
   /* ---- Mouths: picked on the camera screen, then they open and close on the TV stickman ----
      Drawn in a 60×36 box. Parts with class "jaw" move; "fix" parts (like a mustache) stay put.
@@ -83,19 +106,36 @@
   // Talking mouth laid over a face (photo or cartoon)
   window.vkMouth = id => `<span class="vk-mouth" aria-hidden="true"><svg viewBox="0 0 60 36" overflow="visible">${mouthSvg(id)}</svg></span>`;
 
-  // Opens the front camera, lets them line up their face with the guide (and the mouth style they
-  // pick), and gives back a 160×160 JPEG (about 8 KB) plus the mouth style: onPhoto(photo, mouth)
+  /* The half-body pose, in a 200×260 box (the photo is saved at 160×208, same shape). The camera guide is
+     drawn from these numbers and the TV cuts the photo into puppet pieces along the same lines, so a
+     person who fits the outline gets their own head, body and hands moving on the TV. */
+  window.VK_POSE = {
+    W: 200, H: 260, mouth: [100, 89],
+    head: { cx: 100, cy: 66, rx: 34, ry: 42 },
+    neck: [100, 112], hip: [100, 260], shL: [60, 150], shR: [140, 150],
+    handL: [52, 74], handR: [148, 74], mic: [133, 97]
+  };
+  const P = window.VK_POSE;
+  const guideSvg = `<svg class="cam-guide" viewBox="0 0 ${P.W} ${P.H}" preserveAspectRatio="none" aria-hidden="true">
+      <g fill="none" stroke="#fff" stroke-width="2.2" stroke-dasharray="7 5" stroke-linecap="round" stroke-linejoin="round">
+        <ellipse cx="${P.head.cx}" cy="${P.head.cy}" rx="${P.head.rx}" ry="${P.head.ry}"/>
+        <path d="M58 140Q100 122 142 140L150 262M58 140L50 262"/>
+        <path d="M60 150L24 150L${P.handL[0]} ${P.handL[1] + 14}"/><circle cx="${P.handL[0]}" cy="${P.handL[1]}" r="14"/>
+        <path d="M140 150L176 150L${P.handR[0]} ${P.handR[1] + 14}"/><circle cx="${P.handR[0]}" cy="${P.handR[1]}" r="14"/>
+      </g>
+      <g stroke="#F6B21B" stroke-width="3" fill="none"><circle cx="${P.mic[0]}" cy="${P.mic[1]}" r="8"/><path d="M${P.mic[0] + 6} ${P.mic[1] - 5}L${P.handR[0] - 6} ${P.handR[1] + 6}" stroke-linecap="round"/></g>
+    </svg>`;
+  // Opens the front camera, lets them line up their upper body with the guide (and the mouth style they
+  // pick), and gives back a 160×208 JPEG (about 10 KB) plus the mouth style: onPhoto(photo, mouth)
   window.vkCamera = function (onPhoto) {
     let mo = (() => { try { const m = localStorage.getItem('bv_mouth'); return window.vkMouthOk(m) ? m : 'lips'; } catch (e) { return 'lips'; } })();
     const wrap = document.createElement('div');
     wrap.className = 'cam-wrap';
     wrap.innerHTML = `<div class="cam" role="dialog" aria-modal="true" aria-label="Take a photo">
-      <div class="cam-view"><video playsinline muted autoplay></video><img alt="" hidden>
-        <svg class="cam-guide" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-          <ellipse cx="50" cy="46" rx="29" ry="37" fill="none" stroke="#fff" stroke-width="1.2" stroke-dasharray="3 2.5"/>
-        </svg>
+      <div class="cam-view cam-body"><video playsinline muted autoplay></video><img alt="" hidden>
+        ${guideSvg}
         <span class="cam-mouth" aria-hidden="true"><svg viewBox="0 0 60 36" overflow="visible">${mouthSvg(mo)}</svg></span>
-        <span class="cam-tip">Mukha sa loob ng bilog, bibig mo tapat sa bibig sa screen</span>
+        <span class="cam-tip">Ulo, balikat at dalawang kamay sa loob ng guhit. Kamay hanggang tenga, parang may hawak na mic.</span>
         <p class="cam-msg">Opening camera…</p></div>
       <div class="cam-mouths" role="radiogroup" aria-label="Itsura ng bibig">${window.VK_MOUTHS.map(m => `<button type="button" role="radio" data-mo="${m.id}" aria-checked="${m.id === mo}" class="${m.id === mo ? 'on' : ''}"><svg viewBox="0 0 60 36" overflow="visible">${m.svg}</svg><small>${m.name}</small></button>`).join('')}</div>
       <div class="cam-btns"><button type="button" class="btn btn--ghost" data-a="no">Cancel</button><button type="button" class="btn btn--chili" data-a="snap" disabled>Snap</button></div></div>`;
@@ -121,11 +161,14 @@
       if (a.dataset.a === 'no') close();
       else if (a.dataset.a === 'snap') {
         const w = video.videoWidth, h = video.videoHeight; if (!w || !h) return;
-        const side = Math.min(w, h), c = document.createElement('canvas'); c.width = c.height = 160;
-        const x = c.getContext('2d'); x.translate(160, 0); x.scale(-1, 1);       // mirror, like the preview
-        x.drawImage(video, (w - side) / 2, (h - side) / 2, side, side, 0, 0, 160, 160);
-        let q = .75; shot = c.toDataURL('image/jpeg', q);
-        while (shot.length > PH_MAX && q > .3) { q -= .1; shot = c.toDataURL('image/jpeg', q); }
+        // the same middle part the preview shows (a 10:13 portrait), mirrored like the preview
+        const OW = 160, OH = 208, r = OW / OH;
+        const cw = w / h > r ? h * r : w, ch = w / h > r ? h : w / r;
+        const c = document.createElement('canvas'); c.width = OW; c.height = OH;
+        const x = c.getContext('2d'); x.translate(OW, 0); x.scale(-1, 1);
+        x.drawImage(video, (w - cw) / 2, (h - ch) / 2, cw, ch, 0, 0, OW, OH);
+        let q = .72; shot = c.toDataURL('image/jpeg', q);
+        while (shot.length > PH_MAX && q > .25) { q -= .07; shot = c.toDataURL('image/jpeg', q); }
         if (!window.vkPhotoOk(shot)) { msg.hidden = false; msg.textContent = 'Hindi nakuha ang picture. Try ulit.'; return; }
         img.src = shot; img.hidden = false; video.hidden = true; guide.style.display = 'none'; tip.hidden = true;
         mouth.classList.add('talk');             // preview: the picked mouth talking on the photo
