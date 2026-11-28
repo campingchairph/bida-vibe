@@ -14,7 +14,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="bida.css?v=20261128a">
+<link rel="stylesheet" href="bida.css?v=20261129a">
 <style>
   html, body { background: var(--ink); color: #fff; }
   body { min-height: 100vh; min-height: 100dvh; font-size: 17px; }
@@ -42,6 +42,14 @@
   .qp-choice b { flex: none; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; background: var(--gold); color: var(--ink); }
   .qp-choice:nth-child(2) b { background: var(--turq); color: #fff; } .qp-choice:nth-child(3) b { background: var(--magenta); color: #fff; } .qp-choice:nth-child(4) b { background: var(--leaf); color: #fff; }
   .qp-choice.pick { background: var(--gold); color: var(--ink); }
+  .qp-board { list-style: none; margin: 6px 0 0; padding: 0; width: 100%; display: flex; flex-direction: column; gap: 6px; }
+  .qp-board li { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 12px; background: #ffffff14; font: 800 17px/1.1 var(--f); text-align: left; }
+  .qp-board li span { flex: none; width: 1.6em; color: #ffffff99; }
+  .qp-board li b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .qp-board li em { font-style: normal; color: var(--gold); font-family: var(--f2); font-size: 1.2em; }
+  .qp-board li.me { background: var(--gold); color: var(--ink); }
+  .qp-board li.me span, .qp-board li.me em { color: var(--ink); }
+  #qp-ready { background: var(--leaf); box-shadow: 0 14px 0 #22602d, 0 0 0 10px #ffffff22; font-size: clamp(28px, 9vw, 40px); }
   .qp-me { position: fixed; top: 10px; left: 50%; transform: translateX(-50%); padding: 6px 12px; border-radius: 99px; background: #ffffff1a; font: 800 13px/1 var(--f); white-space: nowrap; }
 </style>
 </head>
@@ -68,19 +76,35 @@
   const buzz = ms => { try { navigator.vibrate && navigator.vibrate(ms); } catch (e) { } };
   const p = new URLSearchParams(location.search), qid = p.get('q') || '', slot = p.get('s') || '';
   const main = $('#qp');
-  const S = { q: null, me: null, sending: false, arm: null };
+  const S = { q: null, me: null, sending: false, arm: null, key: '', readying: false };
   const sentKey = r => `bvq_${qid}_${r}`;
   const sentGet = r => { try { return localStorage.getItem(sentKey(r)); } catch (e) { return null; } };
   const sentSet = (r, v) => { try { localStorage.setItem(sentKey(r), v); } catch (e) { } };
+  const readyGet = r => { try { return localStorage.getItem(`bvr_${qid}_${r}`); } catch (e) { return null; } };
+  const readySet = r => { try { localStorage.setItem(`bvr_${qid}_${r}`, '1'); } catch (e) { } };
   const show = html => { main.innerHTML = html; };
   const ended = (msg, sub) => { clearTimers(); show(`<div class="qp-big" aria-hidden="true">🏁</div><h1>${esc(msg)}</h1><p>${esc(sub || 'Salamat sa paglalaro!')}</p>`); };
   if (!/^[A-Za-z0-9]{24}$/.test(qid) || !/^(p([1-9]|1[0-2])|all)$/.test(slot)) { ended('Mali ang QR', 'I-scan ulit ang QR sa TV.'); return; }
 
   let db, auth;
-  try { const app = firebase.initializeApp(FIREBASE, 'quiz'); db = app.firestore(); auth = app.auth(); } catch (e) { ended('Hindi ma-load', 'I-refresh ang page.'); return; }
+  try {
+    const app = firebase.initializeApp(FIREBASE, 'quiz'); db = app.firestore(); auth = app.auth();
+    // Some mobile networks hold back Firestore's live stream, so updates arrive one step late.
+    // Long polling sends every update right away (a little slower, but it doesn't get stuck).
+    try { db.settings({ experimentalForceLongPolling: true, merge: true }); } catch (e) { }
+  } catch (e) { ended('Hindi ma-load', 'I-refresh ang page.'); return; }
   const gdoc = () => db.collection('bv_quiz').doc(qid);
   const slotName = () => { const s = (S.q && S.q.slots || []).find(x => x.k === slot); return s ? s.n : 'Lahat'; };
-  const meTag = () => `<span class="qp-me">${esc(S.me.name)}${slot !== 'all' ? ' · ' + esc(slotName()) : ''}</span>`;
+  const myUid = () => (auth.currentUser && auth.currentUser.uid) || '';
+  const myScore = () => { const r = (S.q && S.q.board || []).find(x => x.u === myUid()); return r ? r.s : 0; };
+  const meTag = () => `<span class="qp-me">${esc(S.me.name)}${slot !== 'all' ? ' · ' + esc(slotName()) : ''} · ${myScore()} pts</span>`;
+  // the scoreboard: top 5, plus me if I'm lower
+  function boardHTML() {
+    const b = (S.q && S.q.board) || []; if (!b.length) return '';
+    const me = b.findIndex(x => x.u === myUid());
+    const rows = b.map((x, i) => ({ ...x, i })).filter(x => x.i < 5 || x.i === me);
+    return `<ol class="qp-board">${rows.map(x => `<li class="${x.i === me ? 'me' : ''}"><span>${x.i + 1}</span><b>${esc(x.n)}</b><em>${x.s}</em></li>`).join('')}</ol>`;
+  }
   let timers = [];
   function clearTimers() { timers.forEach(clearTimeout); timers = []; }
   const later = (fn, ms) => timers.push(setTimeout(fn, ms));
@@ -169,13 +193,33 @@
     catch (e) { ok = false; }
     S.sending = false;
     if (ok || !sentGet(round)) sentSet(round, JSON.stringify({ ans: ans || '✓', rt, ok }));
-    render();
+    render(true);
   }
-  function render(fresh) {
+  // "Handa na ako": tells the TV this phone is here and the buzzer is on screen
+  async function readyGo() {
+    if (S.readying || !S.q) return; S.readying = true;
+    const round = S.q.round, uid = myUid(), b = $('#qp-ready');
+    if (b) { b.disabled = true; b.textContent = '…'; }
+    try { await gdoc().collection('ready').doc(`${uid}_${round}`).set({ uid, round, at: firebase.firestore.FieldValue.serverTimestamp() }); readySet(round); buzz(30); }
+    catch (e) { const er = $('#qp-err'); if (er) er.textContent = 'Hindi naipadala. Pindutin ulit.'; }
+    S.readying = false; render(true);
+  }
+  function render(force) {
     if (!S.q || !S.me) return;
     const q = S.q, sent = sentGet(q.round), me = meTag();
-    if (q.state === 'join' || !q.round) { clearTimers(); S.arm = null; return show(me + `<div class="qp-big" aria-hidden="true">⏳</div><h1>Naka-join ka na!</h1><p>Hintayin ang host na magsimula.</p>`); }
-    if (q.state === 'locked') { clearTimers(); S.arm = null; return show(me + `<div class="qp-big" aria-hidden="true">📺</div><h1>Tingnan ang TV!</h1><p>${sent ? 'Naipadala ang sagot mo.' : 'Hindi ka nakaabot sa round na ito.'} Sunod na round, maya-maya.</p>`); }
+    // the poll and the live listener both call this: only redraw when something actually changed
+    const key = JSON.stringify([q.round, q.state, q.qt, q.board, sent, readyGet(q.round)]);
+    if (!force && key === S.key) return; S.key = key;
+    if (q.state === 'join' || !q.round) { clearTimers(); S.arm = null; return show(me + `<div class="qp-big" aria-hidden="true">⏳</div><h1>Naka-join ka na!</h1><p>Hintayin ang host na magsimula.</p>` + boardHTML()); }
+    if (q.state === 'ready') {
+      clearTimers(); S.arm = null;
+      if (readyGet(q.round)) return show(me + `<div class="qp-big" aria-hidden="true">✅</div><h1>Handa ka na!</h1><p>Hintayin ang iba. Lalabas ang ${q.mode === 'buzz' ? 'buzzer' : 'tanong'} pag handa na ang lahat.</p>` + boardHTML());
+      show(me + `<p>${q.mode === 'buzz' ? 'Round' : 'Tanong'} ${q.round}</p><button class="qp-buzz" id="qp-ready">HANDA NA</button>
+        <p>Pindutin para malaman ng host na handa ka.</p><p class="qp-err" id="qp-err" role="alert"></p>`);
+      $('#qp-ready').onclick = readyGo; buzz([30, 60, 30]);
+      return;
+    }
+    if (q.state === 'locked') { clearTimers(); S.arm = null; return show(me + `<div class="qp-big" aria-hidden="true">📺</div><h1>Tingnan ang TV!</h1><p>${sent ? 'Naipadala ang sagot mo.' : 'Hindi ka nakaabot sa round na ito.'}</p>` + boardHTML()); }
     if (sent) {
       clearTimers(); const s = JSON.parse(sent);
       if (!s.ok) return show(me + `<div class="qp-big" aria-hidden="true">⚡</div><h1>Hindi naipadala</h1><p>${s.rt < 80 ? 'Masyadong mabilis para sa tao, kaya hindi tinanggap. Hintayin ang susunod na round.' : 'Baka sarado na ang round.'}</p>`);
@@ -188,18 +232,25 @@
   auth.signInAnonymously().then(async () => {
     const uid = auth.currentUser.uid;
     try { const pd = await gdoc().collection('players').doc(uid).get(); if (pd.exists) S.me = { slot: (pd.data() || {}).slot, name: (pd.data() || {}).name || 'Player' }; } catch (e) { }
-    gdoc().onSnapshot(d => {
-      if (!d.exists) { ended('Tapos na ang game'); return; }
+    let over = false, poll = 0;
+    const stop = msg => { over = true; clearInterval(poll); ended(msg || 'Tapos na ang game'); };
+    function apply(d) {
+      if (over) return;
+      if (!d.exists) { stop(); return; }
       const x = d.data() || {};
-      if (!x.open || !(x.expires && x.expires.toMillis() > Date.now())) { ended('Tapos na ang game'); return; }
+      if (!x.open || !(x.expires && x.expires.toMillis() > Date.now())) { stop(); return; }
       const first = !S.q;
       S.q = { mode: x.mode === 'answer' ? 'answer' : 'buzz', round: x.round | 0, state: x.state || 'join', slots: Array.isArray(x.slots) ? x.slots : [], all: !!x.all,
-        qt: String(x.qt || '').slice(0, 200), qtype: x.qtype === 'mc' ? 'mc' : 'text', opts: Array.isArray(x.opts) ? x.opts.slice(0, 4).map(o => String(o || '').slice(0, 60)) : [] };
-      if (slot === 'all' && !S.q.all && !S.me) { ended('Hindi para sa lahat ang game na ito', 'I-scan ang QR na para sa iyo.'); return; }
-      if (S.me && S.me.slot !== slot) { ended('Iba ang QR mo', 'Ang phone na ito ay naka-join na sa ibang player.'); return; }
+        qt: String(x.qt || '').slice(0, 200), qtype: x.qtype === 'mc' ? 'mc' : 'text', opts: Array.isArray(x.opts) ? x.opts.slice(0, 4).map(o => String(o || '').slice(0, 60)) : [],
+        board: (Array.isArray(x.board) ? x.board : []).slice(0, 40).map(b => ({ u: String((b && b.u) || ''), n: String((b && b.n) || '').slice(0, 24), s: Number.isFinite(b && b.s) ? b.s : 0 })) };
+      if (slot === 'all' && !S.q.all && !S.me) { over = true; clearInterval(poll); ended('Hindi para sa lahat ang game na ito', 'I-scan ang QR na para sa iyo.'); return; }
+      if (S.me && S.me.slot !== slot) { over = true; clearInterval(poll); ended('Iba ang QR mo', 'Ang phone na ito ay naka-join na sa ibang player.'); return; }
       if (!S.me) { if (first) joinScreen(); return; }
       render();
-    }, () => ended('Tapos na ang game'));
+    }
+    gdoc().onSnapshot(apply, () => stop());
+    // safety net: ask the server again every few seconds, in case the live updates get stuck on this network
+    poll = setInterval(() => { if (!document.hidden) gdoc().get({ source: 'server' }).then(apply).catch(() => { }); }, 2500);
   }).catch(e => ended('Hindi makakonekta', /operation-not-allowed|admin-restricted/.test((e && e.code) || '') ? 'Hindi pa naka-on ang Anonymous sign-in sa Firebase.' : 'Check ang internet at i-refresh.'));
 })();
 </script>

@@ -1431,6 +1431,16 @@ body.in-live .mbar { bottom: 0; padding-bottom: env(safe-area-inset-bottom); }
 .qz-order { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 14px; margin: 0; font: 700 clamp(13px, 1.8vmin, 17px)/1.3 var(--f); color: #ffffffaa; }
 .qz-order .cur { color: var(--gold); }
 .qz-order .out { text-decoration: line-through; opacity: .6; }
+/* the big scoreboard (ready check, Menu → Scoreboard, final score) */
+.qz-board { list-style: none; margin: 0; padding: 0; width: min(760px, 100%); display: flex; flex-direction: column; gap: 8px; }
+.qz-board li { display: flex; align-items: center; gap: 14px; padding: 10px 16px; border-radius: 16px; background: #ffffff14; border: 2px solid #ffffff2a; color: #fff; font: 800 clamp(18px, 3vmin, 30px)/1.1 var(--f); }
+.qz-board li span { flex: none; width: 1.6em; height: 1.6em; border-radius: 50%; display: grid; place-items: center; background: #ffffff22; font-size: .8em; }
+.qz-board li b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qz-board li i { flex: none; font-style: normal; font-size: .65em; color: #ffffff99; }
+.qz-board li i.ok { color: #9BE3A5; }
+.qz-board li em { flex: none; min-width: 1.6em; text-align: right; font-style: normal; font-family: var(--f2); font-size: 1.2em; color: var(--gold); }
+.qz-board li.lead { background: var(--gold); border-color: var(--gold); color: var(--ink); }
+.qz-board li.lead em, .qz-board li.lead i { color: var(--ink); }
 /* the score: a small strip at the bottom */
 .qz-score { flex: none; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px 10px; padding-top: 10px; border-top: 2px solid #ffffff22; }
 .qz-score span { display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 99px; background: #ffffff14; color: #fff; font: 800 clamp(13px, 1.9vmin, 18px)/1 var(--f); }

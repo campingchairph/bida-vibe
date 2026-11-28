@@ -261,14 +261,16 @@ service cloud.firestore {
     // The host's game; players sign in anonymously. A player QR (p1..p12) has ONE seat: the first phone takes it
     // and nobody else can. "all" lets anyone join when the host allowed it. One buzz/answer per player per round,
     // only while the round is live, stamped with server time. Deleting the game ends every link.
-    function quizFields() { return ['owner', 'open', 'expires', 'mode', 'round', 'state', 'slots', 'all', 'qt', 'qtype', 'opts', 'updated']; }
+    // state 'ready' = "Handa na ba ang lahat?" before a question shows. board = the scoreboard the phones show.
+    function quizFields() { return ['owner', 'open', 'expires', 'mode', 'round', 'state', 'slots', 'all', 'qt', 'qtype', 'opts', 'board', 'updated']; }
     function okQuiz(d) {
       return d.keys().hasOnly(quizFields()) && d.open is bool && d.expires is timestamp
         && d.mode in ['buzz', 'answer'] && d.round is int && d.round >= 0 && d.round <= 999
-        && d.state in ['join', 'live', 'locked'] && d.slots is list && d.slots.size() <= 12 && d.all is bool
+        && d.state in ['join', 'ready', 'live', 'locked'] && d.slots is list && d.slots.size() <= 12 && d.all is bool
         && (!('qt' in d) || (d.qt is string && d.qt.size() <= 200))
         && (!('qtype' in d) || d.qtype in ['mc', 'text', ''])
-        && (!('opts' in d) || (d.opts is list && d.opts.size() <= 4));
+        && (!('opts' in d) || (d.opts is list && d.opts.size() <= 4))
+        && (!('board' in d) || (d.board is list && d.board.size() <= 40));
     }
     match /bv_quiz/{qid} {
       function qd() { return get(/databases/$(database)/documents/bv_quiz/$(qid)).data; }
@@ -322,6 +324,18 @@ service cloud.firestore {
           && request.resource.data.round == qd().round
           && request.resource.data.slot == get(/databases/$(database)/documents/bv_quiz/$(qid)/players/$(request.auth.uid)).data.slot
           && request.resource.data.ans is string && request.resource.data.ans.size() <= 60
+          && request.resource.data.at == request.time;
+        allow read, delete: if qOwner();
+        allow update: if false;
+      }
+      // "Handa na": a joined phone says it's ready for this round (document ID = uid_round), only while the host waits
+      match /ready/{hid} {
+        allow create: if request.auth != null && qLive() && qd().state == 'ready'
+          && hid == request.auth.uid + '_' + string(qd().round)
+          && exists(/databases/$(database)/documents/bv_quiz/$(qid)/players/$(request.auth.uid))
+          && request.resource.data.keys().hasOnly(['uid', 'round', 'at'])
+          && request.resource.data.uid == request.auth.uid
+          && request.resource.data.round == qd().round
           && request.resource.data.at == request.time;
         allow read, delete: if qOwner();
         allow update: if false;
