@@ -3665,11 +3665,11 @@ function vkDressStage() {
 }
 addEventListener('resize', () => { clearTimeout(VK.frT); VK.frT = setTimeout(vkDressStage, 200); });
 
-/* The singer on the TV: an Open Peeps body (boy = Tee, girl = Dress, from vk-bodies.js) with their face
-   photo as the round head, a mic on a stand, swaying to the music. The neck and arms take the skin tone
-   of their own face (read from the cheeks in the photo). Avatars get a body too (boy or girl by avatar). */
+/* The singer on the TV: a drawn performer (boy with a guitar, girl with a banjo, each at a mic stand; art
+   "Designed by Freepik", from vk-bodies.js) with their face photo as the round head, swaying to the music.
+   Arms and hands take the skin tone of their own face (read from the cheeks in the photo).
+   Avatars get a body too (boy or girl by avatar). */
 const VK_SKIN = new Map();
-const VK_TOPS = ['#2a6fdb', '#E4452B', '#0FA3A3', '#3E9B4F', '#7B4BD6', '#F08A24'];
 function vkSkinOf(ph, done) {
   if (VK_SKIN.has(ph)) { done(VK_SKIN.get(ph)); return; }
   const im = new Image();
@@ -3698,9 +3698,9 @@ function vkSinger() {
   const k = it.id + '|' + body + '|' + (ph ? ph.length + ph.slice(-24) : av);
   if (el.dataset.k === k && !el.hidden) return;         // same singer: keep the animation running
   el.dataset.k = k;
-  let h = 0; for (const ch of String(it.singer || it.id)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-  el.style.setProperty('--top', body === 'girl' ? '#E2367A' : VK_TOPS[h % VK_TOPS.length]);
-  el.style.setProperty('--skin', ph ? (VK_SKIN.get(ph) || '#D08B5B') : '#D08B5B');
+  el.classList.toggle('boy', body === 'boy');          // the boy drawing is wider: shown a bit bigger so both heads match
+  el.style.setProperty('--nx', body === 'boy' ? '58%' : '10%');   // music notes rise from that drawing's mic
+  el.style.setProperty('--skin', ph ? (VK_SKIN.get(ph) || '#ffbd96') : '#ffbd96');
   if (ph) vkSkinOf(ph, hex => { if (el.dataset.k === k) el.style.setProperty('--skin', hex); });
   el.innerHTML = vkBodySvg(ph, av, body) + '<div class="vk-notes" aria-hidden="true"><i>♪</i><i>♫</i><i>♪</i><i>♬</i><i>♫</i></div>';
   el.hidden = false;
@@ -3708,28 +3708,20 @@ function vkSinger() {
 function vkBodySvg(ph, av, body) {
   const B = (window.VK_BODIES || {})[body] || (window.VK_BODIES || {}).boy; if (!B) return '';
   const rot = (deg, cx, cy, dur) => `<animateTransform attributeName="transform" type="rotate" values="${-deg} ${cx} ${cy};${deg} ${cx} ${cy};${-deg} ${cx} ${cy}" dur="${dur}" repeatCount="indefinite" calcMode="spline" keySplines=".45 0 .55 1;.45 0 .55 1"/>`;
-  const INK = '#1E1A16', CR = '#FFF6E5', fill = { skin: 'var(--skin)', top: 'var(--top)', line: INK };
-  const shapes = B.parts.map(([d, role, fr]) => `<path d="${d}" style="fill:${fill[role] || (/^#[0-9A-Fa-f]{3,8}$/.test(role) ? role : INK)}"${fr === 'evenodd' ? ' fill-rule="evenodd"' : ''}/>`).join('');
-  const halo = B.parts.map(([d]) => `<path d="${d}" fill="${CR}" stroke="${CR}" stroke-width="30" stroke-linejoin="round"/>`).join('');
-  // the head: a circle sitting on the neck (centre 470,-150 in the body's own 818-wide drawing)
-  const HX = 470, HY = -165, HR = 200;
+  const INK = '#1E1A16', CR = '#FFF6E5';
+  // the head: a circle on the collar (B.head = centre x, centre y, radius in the drawing's own units)
+  const [W, H] = [B.vb[2], B.vb[3]], [HX, HY, HR] = B.head, top = HY - HR - 8;
   const [fx, fy, fs] = VK_POSE.face, z = HR * 2 / fs;
   const face = ph && vkPhotoBody(ph) ? `<image href="${ph}" x="${HX - HR - fx * z}" y="${HY - HR - fy * z}" width="${VK_POSE.W * z}" height="${VK_POSE.H * z}" preserveAspectRatio="none" clip-path="url(#vkb-face)"/>`
     : ph ? `<image href="${ph}" x="${HX - HR}" y="${HY - HR}" width="${HR * 2}" height="${HR * 2}" preserveAspectRatio="xMidYMid slice" clip-path="url(#vkb-face)"/>`
     : `<g clip-path="url(#vkb-face)"><g transform="translate(${HX - HR} ${HY - HR}) scale(${HR * 2 / 60})">${vkAvatar(av, 60)}</g></g>`;
-  return `<svg class="vk-stick" viewBox="-60 -420 960 1210" aria-hidden="true">
+  return `<svg class="vk-stick" viewBox="-8 ${top} ${W + 16} ${H - top + 4}" aria-hidden="true">
       <defs><clipPath id="vkb-face"><circle cx="${HX}" cy="${HY}" r="${HR}"/></clipPath></defs>
-      <g>${rot(3, 409, 780, '1.8s')}
-        ${halo}${shapes}
-        <g>${rot(5, HX, 30, '.9s')}
-          <circle cx="${HX}" cy="${HY}" r="${HR + 26}" fill="${CR}"/><circle cx="${HX}" cy="${HY}" r="${HR}" fill="#fff"/>${face}
-          <circle cx="${HX}" cy="${HY}" r="${HR}" fill="none" stroke="${INK}" stroke-width="16"/>
-        </g>
-        <g stroke-linecap="round">
-          <path d="M760 790L700 -10" stroke="${CR}" stroke-width="40"/><path d="M760 790L700 -10" stroke="${INK}" stroke-width="22"/>
-          <path d="M700 -10L660 -60" stroke="${CR}" stroke-width="40"/><path d="M700 -10L660 -60" stroke="${INK}" stroke-width="26"/>
-          <circle cx="648" cy="-78" r="50" fill="#5F5E5A" stroke="${CR}" stroke-width="34"/><circle cx="648" cy="-78" r="50" fill="#5F5E5A" stroke="${INK}" stroke-width="14"/>
-          <path d="M615 -88H681M615 -66H681" stroke="${INK}" stroke-width="7"/>
+      <g>${rot(2.5, W / 2, H, '1.8s')}
+        ${B.inner}
+        <g>${rot(5, HX, HY + HR, '.9s')}
+          <circle cx="${HX}" cy="${HY}" r="${HR + 4}" fill="${CR}"/><circle cx="${HX}" cy="${HY}" r="${HR}" fill="#fff"/>${face}
+          <circle cx="${HX}" cy="${HY}" r="${HR}" fill="none" stroke="${INK}" stroke-width="3"/>
         </g>
       </g>
     </svg>`;
