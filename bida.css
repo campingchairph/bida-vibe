@@ -605,6 +605,12 @@ body.in-live .pl-panel { bottom: calc(var(--bar-h) + env(safe-area-inset-bottom)
 /* half-body camera: a 10:13 portrait, kept short enough to fit with the buttons on a phone */
 .cam-view.cam-body { aspect-ratio: 10 / 13; width: min(100%, calc((100vh - 260px) * 10 / 13)); width: min(100%, calc((100dvh - 260px) * 10 / 13)); margin: 0 auto; }
 .cam-body .cam-tip { font-size: 12px; }
+/* after the snap: pick the body for the TV */
+.cam-body-pick { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+.cam-body-pick[hidden] { display: none; }
+.cam-body-pick span { flex-basis: 100%; text-align: center; font: 800 14px/1 var(--f); color: var(--ink); }
+.cam-body-pick button { flex: 1 1 0; max-width: 170px; min-height: 48px; padding: 0 14px; border: 3px solid var(--ink); border-radius: 99px; background: #fff; color: var(--ink); font: 800 17px/1 var(--f); cursor: pointer; }
+.cam-body-pick button.on { background: var(--gold); box-shadow: 3px 3px 0 var(--ink); }
 .cam-msg { position: absolute; inset: 0; display: grid; place-items: center; padding: 20px; text-align: center; color: #fff; font: 700 15px/1.4 var(--f); }
 .cam-btns { display: flex; gap: 10px; margin-top: 12px; }
 .cam-btns .btn { flex: 1; justify-content: center; }

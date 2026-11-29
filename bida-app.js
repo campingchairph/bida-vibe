@@ -3665,30 +3665,28 @@ function vkDressStage() {
 }
 addEventListener('resize', () => { clearTimeout(VK.frT); VK.frT = setTimeout(vkDressStage, 200); });
 
-/* Stickman singer, half body (the camera is half body too): the singer's real face is the head, the
-   drawn body wears the colour of their own shirt (read from the middle of the chest in the photo),
-   one hand waves, the other holds the mic. Avatars and old face photos get the same stickman. */
-const VK_SHIRT = new Map();
-// keep the shirt visible on the dark TV: very dark colours are lightened, very pale ones darkened a bit
-function vkShirtFix(r, g, b) {
-  const lum = .299 * r + .587 * g + .114 * b;
-  const mix = (t, to) => [r, g, b].map(v => Math.round(v + (to - v) * t));
-  [r, g, b] = lum < 70 ? mix(.45, 255) : lum > 225 ? mix(.25, 120) : [r, g, b];
-  return '#' + [r, g, b].map(v => v.toString(16).padStart(2, '0')).join('');
-}
-function vkShirtOf(ph, done) {
-  if (VK_SHIRT.has(ph)) { done(VK_SHIRT.get(ph)); return; }
+/* The singer on the TV: an Open Peeps body (boy = Tee, girl = Dress, from vk-bodies.js) with their face
+   photo as the round head, a mic on a stand, swaying to the music. The neck and arms take the skin tone
+   of their own face (read from the cheeks in the photo). Avatars get a body too (boy or girl by avatar). */
+const VK_SKIN = new Map();
+const VK_TOPS = ['#2a6fdb', '#E4452B', '#0FA3A3', '#3E9B4F', '#7B4BD6', '#F08A24'];
+function vkSkinOf(ph, done) {
+  if (VK_SKIN.has(ph)) { done(VK_SKIN.get(ph)); return; }
   const im = new Image();
   im.onload = () => {
     try {
-      const W = 40, H = 52, c = document.createElement('canvas'); c.width = W; c.height = H;
-      const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(im, 0, 0, W, H);
-      const [cx, cy, cw, ch] = VK_POSE.chest, s = W / VK_POSE.W;
-      const d = x.getImageData(Math.round(cx * s), Math.round(cy * s), Math.max(1, Math.round(cw * s)), Math.max(1, Math.round(ch * s))).data;
-      let r = 0, g = 0, b = 0, n = 0; for (let i = 0; i < d.length; i += 4) { r += d[i]; g += d[i + 1]; b += d[i + 2]; n++; }
-      const hex = vkShirtFix(Math.round(r / n), Math.round(g / n), Math.round(b / n));
-      if (VK_SHIRT.size > 100) VK_SHIRT.clear();
-      VK_SHIRT.set(ph, hex); done(hex);
+      const c = document.createElement('canvas'), N = 50; c.width = N; c.height = Math.round(N * im.naturalHeight / im.naturalWidth);
+      const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(im, 0, 0, c.width, c.height);
+      // the face box: the whole square photo, or the head area of an older half-body photo
+      const [fx, fy, fs] = vkPhotoBody(ph) ? VK_POSE.face : [0, 0, 200], s = N / 200;
+      let r = 0, g = 0, b = 0, n = 0;
+      [[.28, .55], [.6, .55]].forEach(([px, py]) => {                // both cheeks
+        const d = x.getImageData(Math.round((fx + fs * px) * s), Math.round((fy + fs * py) * s), Math.max(1, Math.round(fs * .12 * s)), Math.max(1, Math.round(fs * .12 * s))).data;
+        for (let i = 0; i < d.length; i += 4) { r += d[i]; g += d[i + 1]; b += d[i + 2]; n++; }
+      });
+      const hex = '#' + [r, g, b].map(v => Math.round(v / n).toString(16).padStart(2, '0')).join('');
+      if (VK_SKIN.size > 100) VK_SKIN.clear();
+      VK_SKIN.set(ph, hex); done(hex);
     } catch (e) { }
   };
   im.src = ph;
@@ -3696,44 +3694,42 @@ function vkShirtOf(ph, done) {
 function vkSinger() {
   const el = $('#vk-singer'), it = VK.cur;
   if (!it || !vkSong(it.c)) { el.hidden = true; el.dataset.k = ''; return; }
-  const ph = vkPhotoOk(it.ph) ? it.ph : '', av = it.av || vkAvatarFor(it.singer);
-  const k = it.id + '|' + (ph ? ph.length + ph.slice(-24) : av);
+  const ph = vkPhotoOk(it.ph) ? it.ph : '', av = it.av || vkAvatarFor(it.singer), body = vkBodyFor(it.mo, av);
+  const k = it.id + '|' + body + '|' + (ph ? ph.length + ph.slice(-24) : av);
   if (el.dataset.k === k && !el.hidden) return;         // same singer: keep the animation running
   el.dataset.k = k;
-  // shirt: the photo's own colour (worked out once), else the avatar's colour
-  const avc = (VK_AVATARS.find(a => a.id === av) || {}).bg || '#E2367A';
-  el.style.setProperty('--shirt', ph ? (VK_SHIRT.get(ph) || '#E2367A') : vkShirtFix(...[1, 3, 5].map(i => parseInt(avc.slice(i, i + 2), 16))));
-  if (ph && vkPhotoBody(ph)) vkShirtOf(ph, hex => { if (el.dataset.k === k) el.style.setProperty('--shirt', hex); });
-  el.innerHTML = vkStickman(ph, av) + '<div class="vk-notes" aria-hidden="true"><i>♪</i><i>♫</i><i>♪</i><i>♬</i><i>♫</i></div>';
+  let h = 0; for (const ch of String(it.singer || it.id)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  el.style.setProperty('--top', body === 'girl' ? '#E2367A' : VK_TOPS[h % VK_TOPS.length]);
+  el.style.setProperty('--skin', ph ? (VK_SKIN.get(ph) || '#D08B5B') : '#D08B5B');
+  if (ph) vkSkinOf(ph, hex => { if (el.dataset.k === k) el.style.setProperty('--skin', hex); });
+  el.innerHTML = vkBodySvg(ph, av, body) + '<div class="vk-notes" aria-hidden="true"><i>♪</i><i>♫</i><i>♪</i><i>♬</i><i>♫</i></div>';
   el.hidden = false;
 }
-function vkStickman(ph, av) {
-  const rot = (deg, cx, cy, dur, begin = '0s') => `<animateTransform attributeName="transform" type="rotate" values="${-deg} ${cx} ${cy};${deg} ${cx} ${cy};${-deg} ${cx} ${cy}" dur="${dur}" begin="${begin}" repeatCount="indefinite" calcMode="spline" keySplines=".45 0 .55 1;.45 0 .55 1"/>`;
-  const INK = '#1E1A16', shirt = 'style="fill:var(--shirt)"';
-  // the face: from a half-body photo, the head area (VK_POSE.face) zoomed into the circle
-  const [fx, fy, fs] = VK_POSE.face, z = 60 / fs;
-  const face = ph && vkPhotoBody(ph) ? `<image href="${ph}" x="${30 - fx * z}" y="${10 - fy * z}" width="${VK_POSE.W * z}" height="${VK_POSE.H * z}" preserveAspectRatio="none" clip-path="url(#vks-face)"/>`
-    : ph ? `<image href="${ph}" x="30" y="10" width="60" height="60" preserveAspectRatio="xMidYMid slice" clip-path="url(#vks-face)"/>`
-    : `<g transform="translate(30 10)" clip-path="url(#vks-face0)">${vkAvatar(av, 60)}</g>`;
-  // Stick limbs in the "hands up" L: upper arm straight out from the shoulder, forearm straight up.
-  // Drawn BEFORE the body, so the arms sit behind it. A cream edge keeps them visible on dark videos.
-  const limb = (d, hx, hy) => `<path d="${d}" fill="none" stroke="#FFF6E5" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
-      <path d="${d}" fill="none" stroke="${INK}" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
-      <circle cx="${hx}" cy="${hy}" r="7.5" fill="#FFF6E5" stroke="${INK}" stroke-width="3"/>`;
-  return `<svg class="vk-stick" viewBox="-6 -6 132 158" aria-hidden="true">
-      <defs><clipPath id="vks-face"><circle cx="60" cy="40" r="30"/></clipPath><clipPath id="vks-face0"><circle cx="30" cy="30" r="30"/></clipPath></defs>
-      <g>${rot(4, 60, 150, '1.8s')}
-        <g>${rot(7, 44, 92, '.9s')}${limb('M44 92H10V48', 10, 44)}</g>
-        <g>${rot(7, 76, 92, '.9s', '.45s')}${limb('M76 92H110V48', 110, 44)}
-          <path d="M110 40V28" stroke="#FFF6E5" stroke-width="11" stroke-linecap="round"/><circle cx="110" cy="22" r="11.5" fill="#FFF6E5"/>
-          <path d="M110 40V28" stroke="${INK}" stroke-width="6" stroke-linecap="round"/>
-          <circle cx="110" cy="22" r="8" fill="#5F5E5A" stroke="${INK}" stroke-width="3"/>
+function vkBodySvg(ph, av, body) {
+  const B = (window.VK_BODIES || {})[body] || (window.VK_BODIES || {}).boy; if (!B) return '';
+  const rot = (deg, cx, cy, dur) => `<animateTransform attributeName="transform" type="rotate" values="${-deg} ${cx} ${cy};${deg} ${cx} ${cy};${-deg} ${cx} ${cy}" dur="${dur}" repeatCount="indefinite" calcMode="spline" keySplines=".45 0 .55 1;.45 0 .55 1"/>`;
+  const INK = '#1E1A16', CR = '#FFF6E5', fill = { skin: 'var(--skin)', top: 'var(--top)', line: INK };
+  const shapes = B.parts.map(([d, role, fr]) => `<path d="${d}" style="fill:${fill[role] || (/^#[0-9A-Fa-f]{3,8}$/.test(role) ? role : INK)}"${fr === 'evenodd' ? ' fill-rule="evenodd"' : ''}/>`).join('');
+  const halo = B.parts.map(([d]) => `<path d="${d}" fill="${CR}" stroke="${CR}" stroke-width="30" stroke-linejoin="round"/>`).join('');
+  // the head: a circle sitting on the neck (centre 470,-150 in the body's own 818-wide drawing)
+  const HX = 470, HY = -165, HR = 200;
+  const [fx, fy, fs] = VK_POSE.face, z = HR * 2 / fs;
+  const face = ph && vkPhotoBody(ph) ? `<image href="${ph}" x="${HX - HR - fx * z}" y="${HY - HR - fy * z}" width="${VK_POSE.W * z}" height="${VK_POSE.H * z}" preserveAspectRatio="none" clip-path="url(#vkb-face)"/>`
+    : ph ? `<image href="${ph}" x="${HX - HR}" y="${HY - HR}" width="${HR * 2}" height="${HR * 2}" preserveAspectRatio="xMidYMid slice" clip-path="url(#vkb-face)"/>`
+    : `<g clip-path="url(#vkb-face)"><g transform="translate(${HX - HR} ${HY - HR}) scale(${HR * 2 / 60})">${vkAvatar(av, 60)}</g></g>`;
+  return `<svg class="vk-stick" viewBox="-60 -420 960 1210" aria-hidden="true">
+      <defs><clipPath id="vkb-face"><circle cx="${HX}" cy="${HY}" r="${HR}"/></clipPath></defs>
+      <g>${rot(3, 409, 780, '1.8s')}
+        ${halo}${shapes}
+        <g>${rot(5, HX, 30, '.9s')}
+          <circle cx="${HX}" cy="${HY}" r="${HR + 26}" fill="${CR}"/><circle cx="${HX}" cy="${HY}" r="${HR}" fill="#fff"/>${face}
+          <circle cx="${HX}" cy="${HY}" r="${HR}" fill="none" stroke="${INK}" stroke-width="16"/>
         </g>
-        <path d="M38 152L40 90Q60 78 80 90L82 152Z" fill="#FFF6E5" stroke="#FFF6E5" stroke-width="11" stroke-linejoin="round"/>
-        <path d="M38 152L40 90Q60 78 80 90L82 152Z" ${shirt} stroke="${INK}" stroke-width="4" stroke-linejoin="round"/>
-        <g>${rot(6, 60, 76, '.9s')}
-          <circle cx="60" cy="40" r="34" fill="#FFF6E5"/>${face}
-          <circle cx="60" cy="40" r="30" fill="none" stroke="${INK}" stroke-width="4"/>
+        <g stroke-linecap="round">
+          <path d="M760 790L700 -10" stroke="${CR}" stroke-width="40"/><path d="M760 790L700 -10" stroke="${INK}" stroke-width="22"/>
+          <path d="M700 -10L660 -60" stroke="${CR}" stroke-width="40"/><path d="M700 -10L660 -60" stroke="${INK}" stroke-width="26"/>
+          <circle cx="648" cy="-78" r="50" fill="#5F5E5A" stroke="${CR}" stroke-width="34"/><circle cx="648" cy="-78" r="50" fill="#5F5E5A" stroke="${INK}" stroke-width="14"/>
+          <path d="M615 -88H681M615 -66H681" stroke="${INK}" stroke-width="7"/>
         </g>
       </g>
     </svg>`;

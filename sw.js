@@ -4,7 +4,7 @@
    - Sounds and fonts: saved copy first (they rarely change), refreshed in the background.
    - Never touches YouTube, Firebase, Google sign-in, the payment Worker, or anything that isn't a plain GET. */
 const CACHE = 'bida-v1';
-const CORE = ['./', 'index.html', 'bida-app.js', 'bida.css', 'bida-content.js', 'quiz-bank.js', 'vk-avatars.js', 'legal.html'];
+const CORE = ['./', 'index.html', 'bida-app.js', 'bida.css', 'bida-content.js', 'quiz-bank.js', 'vk-bodies.js', 'vk-avatars.js', 'legal.html'];
 const FONT_HOSTS = ['fonts.googleapis.com', 'fonts.gstatic.com'];
 
 self.addEventListener('install', e => {
