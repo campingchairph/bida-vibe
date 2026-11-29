@@ -595,7 +595,7 @@ body.in-live .pl-panel { bottom: calc(var(--bar-h) + env(safe-area-inset-bottom)
 /* Singer selfie + camera */
 .vk-ph { display: block; border-radius: 50%; object-fit: cover; border: 3px solid var(--ink); background: #fff; flex: none; }
 /* a half-body photo in a small circle: zoom in on the head (the pose puts it at the top middle) */
-.vk-ph-body { background-repeat: no-repeat; background-size: 200% auto; background-position: 50% 10.6%; box-sizing: border-box; }
+.vk-ph-body { background-repeat: no-repeat; background-size: 303% auto; background-position: 50% 18%; box-sizing: border-box; }
 .vk-q--slim .vk-qav .vk-ph-body { width: 26px !important; height: 26px !important; }
 .cam-wrap { position: fixed; inset: 0; z-index: 300; background: rgba(30,26,22,.72); display: grid; place-items: center; padding: 16px; }
 .cam { width: min(420px, 100%); background: var(--cream); border: 3px solid var(--ink); border-radius: 22px; padding: 14px; box-shadow: 6px 6px 0 var(--ink); }
@@ -604,7 +604,6 @@ body.in-live .pl-panel { bottom: calc(var(--bar-h) + env(safe-area-inset-bottom)
 .cam-view video { transform: scaleX(-1); }
 /* half-body camera: a 10:13 portrait, kept short enough to fit with the buttons on a phone */
 .cam-view.cam-body { aspect-ratio: 10 / 13; width: min(100%, calc((100vh - 260px) * 10 / 13)); width: min(100%, calc((100dvh - 260px) * 10 / 13)); margin: 0 auto; }
-.cam-body .cam-mouth { top: 34.2%; width: 18%; }
 .cam-body .cam-tip { font-size: 12px; }
 .cam-msg { position: absolute; inset: 0; display: grid; place-items: center; padding: 20px; text-align: center; color: #fff; font: 700 15px/1.4 var(--f); }
 .cam-btns { display: flex; gap: 10px; margin-top: 12px; }
@@ -634,20 +633,10 @@ body.in-live .pl-panel { bottom: calc(var(--bar-h) + env(safe-area-inset-bottom)
 .vk-stage .vk-qr { position: absolute; top: calc(var(--flags-h, 80px) + 18px); right: 16px; margin: 0; z-index: 4; }
 .vk-intro, .vk-score { z-index: 8; }
 
-/* Singing stickman, bottom-left: the singer's photo or avatar is the head */
-.vk-singer { position: absolute; left: clamp(8px, 2vw, 40px); bottom: clamp(6px, 2.2vh, 26px); z-index: 4; width: clamp(90px, 15vmin, 200px); pointer-events: none; }
+/* Singing stickman, bottom-left, half body: the singer's real face is the head, the body wears their shirt colour */
+.vk-singer { position: absolute; left: clamp(8px, 2vw, 40px); bottom: clamp(6px, 2.2vh, 26px); z-index: 4; width: clamp(100px, 17vmin, 220px); pointer-events: none; }
 .vk-singer[hidden] { display: none; }
-.vk-sm-wrap { position: relative; transform-origin: 50% 100%; animation: vkSway 1.1s ease-in-out infinite alternate; }
-.vk-sm { display: block; width: 100%; height: auto; overflow: visible; }
-/* head = 60×60 of the 120×200 body; its bottom sits on the neck (y 74), overlapping a little */
-.vk-sm-head { position: absolute; left: 25%; top: 9%; width: 50%; aspect-ratio: 1; transform-origin: 50% 100%; animation: vkHead .55s ease-in-out infinite alternate; }
-.vk-sm-head > svg, .vk-sm-head > img, .vk-sm-head > .vk-ph-body { display: block; width: 100% !important; height: 100% !important; border-radius: 50%; }
-/* Half-body singer: the photo cut into puppet pieces (body sways, head bobs, hands pump the mic) */
-.vk-singer.body { width: clamp(120px, 21vmin, 270px); }
-.vk-pup { display: block; width: 100%; height: auto; overflow: visible; }
-.vk-pup-ink { fill: none; stroke: #FFF6E5; stroke-width: 5; stroke-linejoin: round; }
-.vk-pup .jaw { transform-box: fill-box; transform-origin: 50% 25%; animation: vkJaw .32s ease-in-out infinite alternate; }
-@media (prefers-reduced-motion: reduce) { .vk-pup .jaw { animation-duration: 1s; } }
+.vk-stick { display: block; width: 100%; height: auto; overflow: visible; }
 .vk-sm-wave { transform-box: view-box; transform-origin: 60px 94px; animation: vkWave .55s ease-in-out infinite alternate; }
 .vk-sm-l1 { transform-box: view-box; transform-origin: 60px 138px; animation: vkStep 1.1s ease-in-out infinite alternate; }
 .vk-notes { position: absolute; left: 68%; top: 6%; width: 70%; height: 70%; }

@@ -3665,65 +3665,78 @@ function vkDressStage() {
 }
 addEventListener('resize', () => { clearTimeout(VK.frT); VK.frT = setTimeout(vkDressStage, 200); });
 
-// Stickman singer: the singer's photo or avatar is the head; notes float out of the mic
+/* Stickman singer, half body (the camera is half body too): the singer's real face is the head, the
+   drawn body wears the colour of their own shirt (read from the middle of the chest in the photo),
+   one hand waves, the other holds the mic. Avatars and old face photos get the same stickman. */
+const VK_SHIRT = new Map();
+// keep the shirt visible on the dark TV: very dark colours are lightened, very pale ones darkened a bit
+function vkShirtFix(r, g, b) {
+  const lum = .299 * r + .587 * g + .114 * b;
+  const mix = (t, to) => [r, g, b].map(v => Math.round(v + (to - v) * t));
+  [r, g, b] = lum < 70 ? mix(.45, 255) : lum > 225 ? mix(.25, 120) : [r, g, b];
+  return '#' + [r, g, b].map(v => v.toString(16).padStart(2, '0')).join('');
+}
+function vkShirtOf(ph, done) {
+  if (VK_SHIRT.has(ph)) { done(VK_SHIRT.get(ph)); return; }
+  const im = new Image();
+  im.onload = () => {
+    try {
+      const W = 40, H = 52, c = document.createElement('canvas'); c.width = W; c.height = H;
+      const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(im, 0, 0, W, H);
+      const [cx, cy, cw, ch] = VK_POSE.chest, s = W / VK_POSE.W;
+      const d = x.getImageData(Math.round(cx * s), Math.round(cy * s), Math.max(1, Math.round(cw * s)), Math.max(1, Math.round(ch * s))).data;
+      let r = 0, g = 0, b = 0, n = 0; for (let i = 0; i < d.length; i += 4) { r += d[i]; g += d[i + 1]; b += d[i + 2]; n++; }
+      const hex = vkShirtFix(Math.round(r / n), Math.round(g / n), Math.round(b / n));
+      if (VK_SHIRT.size > 100) VK_SHIRT.clear();
+      VK_SHIRT.set(ph, hex); done(hex);
+    } catch (e) { }
+  };
+  im.src = ph;
+}
 function vkSinger() {
   const el = $('#vk-singer'), it = VK.cur;
   if (!it || !vkSong(it.c)) { el.hidden = true; el.dataset.k = ''; return; }
-  const k = it.id + '|' + (it.ph ? 'p' + it.mo : it.av);
+  const ph = vkPhotoOk(it.ph) ? it.ph : '', av = it.av || vkAvatarFor(it.singer);
+  const k = it.id + '|' + (ph ? ph.length + ph.slice(-24) : av);
   if (el.dataset.k === k && !el.hidden) return;         // same singer: keep the animation running
   el.dataset.k = k;
-  el.classList.toggle('body', vkPhotoBody(it.ph));
-  if (vkPhotoBody(it.ph)) { el.innerHTML = vkPuppet(it.ph, it.mo); el.hidden = false; return; }
-  el.innerHTML = `<div class="vk-sm-wrap">
-      <svg class="vk-sm" viewBox="0 0 120 200" aria-hidden="true">
-        ${['#FFF6E5" stroke-width="15', '#1E1A16" stroke-width="7'].map(st => `<g fill="none" stroke="${st}" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M60 74V138"/><path class="vk-sm-l1" d="M60 138L44 190"/><path class="vk-sm-l2" d="M60 138L76 190"/>
-          <path d="M60 94L90 104L92 84"/><path class="vk-sm-wave" d="M60 94L32 84L22 56"/>
-        </g>`).join('')}
-        <g transform="rotate(-24 92 82)"><rect x="86" y="68" width="12" height="24" rx="5" fill="#1E1A16" stroke="#FFF6E5" stroke-width="2"/><circle cx="92" cy="68" r="8.5" fill="#5F5E5A" stroke="#1E1A16" stroke-width="3"/></g>
-      </svg>
-      <div class="vk-sm-head">${vkFace({ av: it.av || vkAvatarFor(it.singer), ph: it.ph }, 80)}${vkMouth(it.ph ? it.mo : 'o')}</div>
-    </div>
-    <div class="vk-notes" aria-hidden="true"><i>♪</i><i>♫</i><i>♪</i><i>♬</i><i>♫</i></div>`;
+  // shirt: the photo's own colour (worked out once), else the avatar's colour
+  const avc = (VK_AVATARS.find(a => a.id === av) || {}).bg || '#E2367A';
+  el.style.setProperty('--shirt', ph ? (VK_SHIRT.get(ph) || '#E2367A') : vkShirtFix(...[1, 3, 5].map(i => parseInt(avc.slice(i, i + 2), 16))));
+  if (ph && vkPhotoBody(ph)) vkShirtOf(ph, hex => { if (el.dataset.k === k) el.style.setProperty('--shirt', hex); });
+  el.innerHTML = vkStickman(ph, av) + '<div class="vk-notes" aria-hidden="true"><i>♪</i><i>♫</i><i>♪</i><i>♬</i><i>♫</i></div>';
   el.hidden = false;
 }
-
-/* Half-body singer: the photo is cut along the pose the camera guide asked for (VK_POSE), like a paper
-   puppet. The whole body sways from the hips, the head bobs from the neck, the arms pump from the
-   shoulders, and a mic sits in the right hand by the mouth. Each piece is the same photo, clipped. */
-function vkPuppet(ph, mo) {
-  const P = VK_POSE, img = `<image href="${ph}" x="0" y="0" width="${P.W}" height="${P.H}" preserveAspectRatio="none"/>`;
-  const rot = (deg, [cx, cy], dur, begin = '0s') => `<animateTransform attributeName="transform" type="rotate" values="${-deg} ${cx} ${cy};${deg} ${cx} ${cy};${-deg} ${cx} ${cy}" dur="${dur}" begin="${begin}" repeatCount="indefinite" calcMode="spline" keySplines=".45 0 .55 1;.45 0 .55 1"/>`;
-  const h = P.head, [mx, my] = P.mouth, [hx, hy] = P.handR, [cx, cy] = P.mic;
-  const armL = 'M66 134L62 170H12L2 146L28 50L52 42L68 50L66 92L44 138Z', armR = 'M134 134L138 170H188L198 146L172 50L148 42L132 50L134 92L156 138Z';
-  return `<svg class="vk-pup" viewBox="-24 -14 248 282" aria-hidden="true">
-      <defs>
-        <clipPath id="vkp-t"><path d="M58 128L84 104H116L142 128L156 262H44Z"/></clipPath>
-        <clipPath id="vkp-h"><ellipse cx="${h.cx}" cy="${h.cy}" rx="${h.rx + 6}" ry="${h.ry + 6}"/></clipPath>
-        <clipPath id="vkp-l"><path d="${armL}"/></clipPath>
-        <clipPath id="vkp-r"><path d="${armR}"/></clipPath>
-      </defs>
-      <g>${rot(5, P.hip, '1.8s')}
-        <g clip-path="url(#vkp-t)">${img}</g>
-        <path class="vk-pup-ink" d="M58 128L84 104H116L142 128L156 262H44Z"/>
-        <g>${rot(6, P.neck, '.9s')}
-          <g clip-path="url(#vkp-h)">${img}</g>
-          <ellipse class="vk-pup-ink" cx="${h.cx}" cy="${h.cy}" rx="${h.rx + 6}" ry="${h.ry + 6}"/>
-          <svg x="${mx - 20}" y="${my - 12}" width="40" height="24" viewBox="0 0 60 36" overflow="visible">${(VK_MOUTHS.find(m => m.id === mo) || VK_MOUTHS[0]).svg}</svg>
+function vkStickman(ph, av) {
+  const rot = (deg, cx, cy, dur, begin = '0s') => `<animateTransform attributeName="transform" type="rotate" values="${-deg} ${cx} ${cy};${deg} ${cx} ${cy};${-deg} ${cx} ${cy}" dur="${dur}" begin="${begin}" repeatCount="indefinite" calcMode="spline" keySplines=".45 0 .55 1;.45 0 .55 1"/>`;
+  const INK = '#1E1A16', shirt = 'style="fill:var(--shirt)"';
+  // the face: from a half-body photo, the head area (VK_POSE.face) zoomed into the circle
+  const [fx, fy, fs] = VK_POSE.face, z = 60 / fs;
+  const face = ph && vkPhotoBody(ph) ? `<image href="${ph}" x="${30 - fx * z}" y="${10 - fy * z}" width="${VK_POSE.W * z}" height="${VK_POSE.H * z}" preserveAspectRatio="none" clip-path="url(#vks-face)"/>`
+    : ph ? `<image href="${ph}" x="30" y="10" width="60" height="60" preserveAspectRatio="xMidYMid slice" clip-path="url(#vks-face)"/>`
+    : `<g transform="translate(30 10)" clip-path="url(#vks-face0)">${vkAvatar(av, 60)}</g>`;
+  // Stick limbs in the "hands up" L: upper arm straight out from the shoulder, forearm straight up.
+  // Drawn BEFORE the body, so the arms sit behind it. A cream edge keeps them visible on dark videos.
+  const limb = (d, hx, hy) => `<path d="${d}" fill="none" stroke="#FFF6E5" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="${d}" fill="none" stroke="${INK}" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+      <circle cx="${hx}" cy="${hy}" r="7.5" fill="#FFF6E5" stroke="${INK}" stroke-width="3"/>`;
+  return `<svg class="vk-stick" viewBox="-6 -6 132 158" aria-hidden="true">
+      <defs><clipPath id="vks-face"><circle cx="60" cy="40" r="30"/></clipPath><clipPath id="vks-face0"><circle cx="30" cy="30" r="30"/></clipPath></defs>
+      <g>${rot(4, 60, 150, '1.8s')}
+        <g>${rot(7, 44, 92, '.9s')}${limb('M44 92H10V48', 10, 44)}</g>
+        <g>${rot(7, 76, 92, '.9s', '.45s')}${limb('M76 92H110V48', 110, 44)}
+          <path d="M110 40V28" stroke="#FFF6E5" stroke-width="11" stroke-linecap="round"/><circle cx="110" cy="22" r="11.5" fill="#FFF6E5"/>
+          <path d="M110 40V28" stroke="${INK}" stroke-width="6" stroke-linecap="round"/>
+          <circle cx="110" cy="22" r="8" fill="#5F5E5A" stroke="${INK}" stroke-width="3"/>
         </g>
-        <g>${rot(8, P.shL, '.9s')}
-          <g clip-path="url(#vkp-l)">${img}</g><path class="vk-pup-ink" d="${armL}"/>
-        </g>
-        <g>${rot(4, P.shR, '.9s', '.45s')}
-          <g clip-path="url(#vkp-r)">${img}</g><path class="vk-pup-ink" d="${armR}"/>
-          <path d="M${cx + 6} ${cy - 4}L${hx - 4} ${hy + 6}" stroke="#1E1A16" stroke-width="9" stroke-linecap="round"/>
-          <path d="M${cx + 6} ${cy - 4}L${hx - 4} ${hy + 6}" stroke="#5F5E5A" stroke-width="5" stroke-linecap="round"/>
-          <circle cx="${cx}" cy="${cy}" r="11" fill="#5F5E5A" stroke="#1E1A16" stroke-width="3"/>
-          <path d="M${cx - 7} ${cy - 3}H${cx + 7}M${cx - 7} ${cy + 3}H${cx + 7}" stroke="#1E1A16" stroke-width="1.5"/>
+        <path d="M38 152L40 90Q60 78 80 90L82 152Z" fill="#FFF6E5" stroke="#FFF6E5" stroke-width="11" stroke-linejoin="round"/>
+        <path d="M38 152L40 90Q60 78 80 90L82 152Z" ${shirt} stroke="${INK}" stroke-width="4" stroke-linejoin="round"/>
+        <g>${rot(6, 60, 76, '.9s')}
+          <circle cx="60" cy="40" r="34" fill="#FFF6E5"/>${face}
+          <circle cx="60" cy="40" r="30" fill="none" stroke="${INK}" stroke-width="4"/>
         </g>
       </g>
-    </svg>
-    <div class="vk-notes" aria-hidden="true"><i>♪</i><i>♫</i><i>♪</i><i>♬</i><i>♫</i></div>`;
+    </svg>`;
 }
 
 // Little sound effects for the singer intro (made in the browser, so they always work)

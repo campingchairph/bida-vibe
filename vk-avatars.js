@@ -90,7 +90,7 @@
       ? `<span class="vk-ph vk-ph-body" style="width:${size}px;height:${size}px;background-image:url(${it.ph})" role="img" aria-label=""></span>`
       : `<img class="vk-ph" src="${it.ph}" width="${size}" height="${size}" alt="">`)
     : window.vkAvatar(it && it.av, size);
-  /* ---- Mouths: picked on the camera screen, then they open and close on the TV stickman ----
+  /* ---- Mouths (no longer picked or shown; kept only so older saved songs with a mouth still load) ----
      Drawn in a 60×36 box. Parts with class "jaw" move; "fix" parts (like a mustache) stay put.
      The camera guide puts the real mouth at 50% across / 72% down, so the mouth lands on it. */
   const L = '#1E1A16';
@@ -106,57 +106,42 @@
   // Talking mouth laid over a face (photo or cartoon)
   window.vkMouth = id => `<span class="vk-mouth" aria-hidden="true"><svg viewBox="0 0 60 36" overflow="visible">${mouthSvg(id)}</svg></span>`;
 
-  /* The half-body pose, in a 200×260 box (the photo is saved at 160×208, same shape). The camera guide is
-     drawn from these numbers and the TV cuts the photo into puppet pieces along the same lines, so a
-     person who fits the outline gets their own head, body and hands moving on the TV. */
-  window.VK_POSE = {
-    W: 200, H: 260, mouth: [100, 89],
-    head: { cx: 100, cy: 66, rx: 34, ry: 42 },
-    neck: [100, 112], hip: [100, 260], shL: [60, 150], shR: [140, 150],
-    handL: [52, 74], handR: [148, 74], mic: [133, 97]
-  };
-  const P = window.VK_POSE;
-  const guideSvg = `<svg class="cam-guide" viewBox="0 0 ${P.W} ${P.H}" preserveAspectRatio="none" aria-hidden="true">
-      <g fill="none" stroke="#fff" stroke-width="2.2" stroke-dasharray="7 5" stroke-linecap="round" stroke-linejoin="round">
-        <ellipse cx="${P.head.cx}" cy="${P.head.cy}" rx="${P.head.rx}" ry="${P.head.ry}"/>
-        <path d="M58 140Q100 122 142 140L150 262M58 140L50 262"/>
-        <path d="M60 150L24 150L${P.handL[0]} ${P.handL[1] + 14}"/><circle cx="${P.handL[0]}" cy="${P.handL[1]}" r="14"/>
-        <path d="M140 150L176 150L${P.handR[0]} ${P.handR[1] + 14}"/><circle cx="${P.handR[0]}" cy="${P.handR[1]}" r="14"/>
+  /* The camera guide: a see-through "shadow" of a real person in a 200×260 box (the photo is saved at
+     160×208, same shape). Half body, "under arrest": upper arms straight out to the sides, forearms
+     straight up (an L on each side). The TV only needs two things from the photo: the face (head area)
+     and the shirt colour (middle of the chest). */
+  window.VK_POSE = { W: 200, H: 260, face: [67, 35, 66], chest: [85, 160, 30, 50] };   // face: x, y, size · chest: x, y, w, h
+  const guideSvg = `<svg class="cam-guide" viewBox="0 0 200 260" preserveAspectRatio="none" aria-hidden="true">
+      <g fill="#fff" stroke="#fff" opacity=".34">
+        <path d="M64 132H20V72M136 132H180V72" fill="none" stroke-width="20" stroke-linecap="round" stroke-linejoin="round"/>
+        <ellipse cx="20" cy="62" rx="11" ry="15" stroke="none"/><ellipse cx="180" cy="62" rx="11" ry="15" stroke="none"/>
+        <ellipse cx="100" cy="68" rx="23" ry="29" stroke="none"/>
+        <rect x="91" y="92" width="18" height="28" stroke="none"/>
+        <path d="M48 146Q52 124 74 118H126Q148 124 152 146L158 262H42Z" stroke="none"/>
       </g>
-      <g stroke="#F6B21B" stroke-width="3" fill="none"><circle cx="${P.mic[0]}" cy="${P.mic[1]}" r="8"/><path d="M${P.mic[0] + 6} ${P.mic[1] - 5}L${P.handR[0] - 6} ${P.handR[1] + 6}" stroke-linecap="round"/></g>
     </svg>`;
-  // Opens the front camera, lets them line up their upper body with the guide (and the mouth style they
-  // pick), and gives back a 160×208 JPEG (about 10 KB) plus the mouth style: onPhoto(photo, mouth)
+  // Opens the front camera, lets them line up their upper body with the shadow, and gives back a
+  // 160×208 JPEG (about 10 KB): onPhoto(photo). (The second argument is kept empty for older callers.)
   window.vkCamera = function (onPhoto) {
-    let mo = (() => { try { const m = localStorage.getItem('bv_mouth'); return window.vkMouthOk(m) ? m : 'lips'; } catch (e) { return 'lips'; } })();
     const wrap = document.createElement('div');
     wrap.className = 'cam-wrap';
     wrap.innerHTML = `<div class="cam" role="dialog" aria-modal="true" aria-label="Take a photo">
       <div class="cam-view cam-body"><video playsinline muted autoplay></video><img alt="" hidden>
         ${guideSvg}
-        <span class="cam-mouth" aria-hidden="true"><svg viewBox="0 0 60 36" overflow="visible">${mouthSvg(mo)}</svg></span>
-        <span class="cam-tip">Ulo, balikat at dalawang kamay sa loob ng guhit. Kamay hanggang tenga, parang may hawak na mic.</span>
+        <span class="cam-tip">Itapat ang katawan sa anino. Parang "hands up": braso pa-tagilid, kamay pataas.</span>
         <p class="cam-msg">Opening camera…</p></div>
-      <div class="cam-mouths" role="radiogroup" aria-label="Itsura ng bibig">${window.VK_MOUTHS.map(m => `<button type="button" role="radio" data-mo="${m.id}" aria-checked="${m.id === mo}" class="${m.id === mo ? 'on' : ''}"><svg viewBox="0 0 60 36" overflow="visible">${m.svg}</svg><small>${m.name}</small></button>`).join('')}</div>
       <div class="cam-btns"><button type="button" class="btn btn--ghost" data-a="no">Cancel</button><button type="button" class="btn btn--chili" data-a="snap" disabled>Snap</button></div></div>`;
     document.body.appendChild(wrap);
     const video = wrap.querySelector('video'), img = wrap.querySelector('img'), msg = wrap.querySelector('.cam-msg'), btns = wrap.querySelector('.cam-btns');
-    const guide = wrap.querySelector('.cam-guide'), tip = wrap.querySelector('.cam-tip'), mouth = wrap.querySelector('.cam-mouth');
+    const guide = wrap.querySelector('.cam-guide'), tip = wrap.querySelector('.cam-tip');
     let stream = null, shot = '';
     const stop = () => { if (stream) stream.getTracks().forEach(t => t.stop()); stream = null; };
     const close = () => { stop(); wrap.remove(); };
     const live = () => {
-      shot = ''; img.hidden = true; video.hidden = false; guide.style.display = ''; tip.hidden = false; mouth.classList.remove('talk');
+      shot = ''; img.hidden = true; video.hidden = false; guide.style.display = ''; tip.hidden = false;
       btns.innerHTML = '<button type="button" class="btn btn--ghost" data-a="no">Cancel</button><button type="button" class="btn btn--chili" data-a="snap">Snap</button>';
     };
     wrap.addEventListener('click', e => {
-      const m = e.target.closest('[data-mo]');
-      if (m) {                      // pick a mouth style
-        mo = m.dataset.mo; try { localStorage.setItem('bv_mouth', mo); } catch (x) { }
-        mouth.querySelector('svg').innerHTML = mouthSvg(mo);
-        wrap.querySelectorAll('[data-mo]').forEach(b => { b.classList.toggle('on', b === m); b.setAttribute('aria-checked', b === m); });
-        return;
-      }
       const a = e.target.closest('[data-a]'); if (!a) { if (e.target === wrap) close(); return; }
       if (a.dataset.a === 'no') close();
       else if (a.dataset.a === 'snap') {
@@ -171,10 +156,9 @@
         while (shot.length > PH_MAX && q > .25) { q -= .07; shot = c.toDataURL('image/jpeg', q); }
         if (!window.vkPhotoOk(shot)) { msg.hidden = false; msg.textContent = 'Hindi nakuha ang picture. Try ulit.'; return; }
         img.src = shot; img.hidden = false; video.hidden = true; guide.style.display = 'none'; tip.hidden = true;
-        mouth.classList.add('talk');             // preview: the picked mouth talking on the photo
         btns.innerHTML = '<button type="button" class="btn btn--ghost" data-a="again">Retake</button><button type="button" class="btn btn--chili" data-a="use">Use photo</button>';
       } else if (a.dataset.a === 'again') live();
-      else if (a.dataset.a === 'use') { const p = shot; close(); onPhoto(p, mo); }
+      else if (a.dataset.a === 'use') { const p = shot; close(); onPhoto(p, ''); }
     });
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { msg.textContent = "Walang camera sa browser na 'to. Avatar na lang muna."; return; }
     navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 640 } }, audio: false })
