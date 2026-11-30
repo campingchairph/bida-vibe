@@ -14,7 +14,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="bida.css?v=20261130e">
+<link rel="stylesheet" href="bida.css?v=20261130f">
 <style>
   html, body { background: var(--ink); color: #fff; }
   body { min-height: 100vh; min-height: 100dvh; font-size: 17px; }
@@ -213,7 +213,7 @@
     if (q.state === 'join' || !q.round) { clearTimers(); S.arm = null; return show(me + `<div class="qp-big" aria-hidden="true">⏳</div><h1>Naka-join ka na!</h1><p>Hintayin ang host na magsimula.</p>` + boardHTML()); }
     if (q.state === 'ready') {
       clearTimers(); S.arm = null;
-      if (readyGet(q.round)) return show(me + `<div class="qp-big" aria-hidden="true">✅</div><h1>Handa ka na!</h1><p>Hintayin ang iba. Lalabas ang ${q.mode === 'buzz' ? 'buzzer' : 'tanong'} pag handa na ang lahat.</p>` + boardHTML());
+      if (readyGet(q.round)) return show(me + `<div class="qp-big" aria-hidden="true">✅</div><h1>Handa ka na!</h1><p>Hintayin ang host. Lalabas ang ${q.mode === 'buzz' ? 'buzzer' : 'tanong'} pag ipinakita na niya.</p>` + boardHTML());
       show(me + `<p>${q.mode === 'buzz' ? 'Round' : 'Tanong'} ${q.round}</p><button class="qp-buzz" id="qp-ready">HANDA NA</button>
         <p>Pindutin para malaman ng host na handa ka.</p><p class="qp-err" id="qp-err" role="alert"></p>`);
       $('#qp-ready').onclick = readyGo; buzz([30, 60, 30]);

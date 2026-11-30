@@ -4326,14 +4326,16 @@ function qzSetHits(docs) {
 function qzSetReady(docs) {
   const r = {}; docs.forEach(x => { const d = x.data() || {}; if (d.uid && d.round === QZ.round) r[d.uid] = true; });
   if (JSON.stringify(r) !== JSON.stringify(QZ.ready)) { QZ.ready = r; quizRender(); }
-  qzAutoReveal();
+  // (the question never shows by itself: the host taps "Ipakita ang tanong", even when everyone is ready)
 }
-// everyone who joined has tapped "Handa na": show the question (a short pause so the last ✓ is seen)
-function qzAutoReveal() {
-  const ids = Object.keys(QZ.players), r = QZ.ready;
-  if (QZ.state === 'ready' && ids.length && ids.every(u => r[u]) && QZ.revealing !== QZ.round) {
-    QZ.revealing = QZ.round; setTimeout(() => { if (QZ.state === 'ready') quizReveal(); }, 900);
-  }
+// The side list on the TV: everyone who joined with a QR, in the order they came in.
+// While joining it just counts them; at the ready check each name shows ✓ Handa or Hinihintay…
+function qzPeopleHTML() {
+  const list = Object.entries(QZ.players), check = QZ.state === 'ready';
+  const rd = list.filter(([u]) => QZ.ready[u]).length;
+  return `<aside class="qz-ppl" aria-label="Mga naka-join"><h3>${check ? `Handa: <b>${rd}/${list.length}</b>` : `Naka-join: <b>${list.length}</b>`}</h3>
+    ${list.length ? `<ol>${list.map(([u, p]) => `<li class="${check ? (QZ.ready[u] ? 'ok' : 'wait') : ''}"><b>${esc(p.name)}</b>${check ? `<i>${QZ.ready[u] ? '✓ Handa' : 'Hinihintay…'}</i>` : ''}</li>`).join('')}</ol>`
+      : '<p>Wala pang naka-join. I-scan ang QR sa phone.</p>'}</aside>`;
 }
 // the scoreboard, best first
 function qzRows() { const sc = qzScores(); return Object.entries(QZ.players).map(([u, p]) => ({ u, n: p.name, s: sc[u] || 0 })).sort((a, b) => b.s - a.s || a.n.localeCompare(b.n)); }
@@ -4406,11 +4408,12 @@ function quizRender() {
     main = `<h2 class="qz-h">🏆 Scoreboard</h2>${qzBoardHTML(false)}`;
     acts = `<button class="btn btn--gold btn--lg" onclick="QZ.final=false;quizRender()">Bumalik sa laro</button>`;
   } else if (QZ.state === 'ready') {
-    // the question stays hidden until every phone taps "Handa na" (or the host shows it anyway)
-    const nQ = qzGameQs().length, rd = joined.filter(([u]) => QZ.ready[u]).length;
-    main = `<p class="qz-qn">${qzCurQ() ? `Tanong ${QZ.round} ng ${nQ}` : `Round ${QZ.round}`}</p><h2 class="qz-h">Handa na ba ang lahat?</h2>
-      <p class="qz-sub">Pindutin ang <b>HANDA NA</b> sa phone. Lalabas ang tanong pag handa na ang lahat.</p>${qzBoardHTML(true)}`;
-    acts = `<button class="btn btn--gold btn--lg" onclick="quizReveal()">${ic('play')}Ipakita na (${rd}/${joined.length} handa)</button>`;
+    // the question stays hidden until the HOST shows it (the side list shows who is ready)
+    const nQ = qzGameQs().length, rd = joined.filter(([u]) => QZ.ready[u]).length, all = joined.length && rd === joined.length;
+    main = `<p class="qz-qn">${qzCurQ() ? `Tanong ${QZ.round} ng ${nQ}` : `Round ${QZ.round}`}</p><h2 class="qz-h">${all ? 'Handa na ang lahat! 🎉' : 'Handa na ba ang lahat?'}</h2>
+      <p class="qz-sub">${all ? 'Host, ipakita na ang tanong kapag ready ka na.' : 'Pindutin ang <b>HANDA NA</b> sa phone.'}</p>
+      <div class="qz-bigcount ${all ? 'ok' : ''}"><b>${rd}</b><span>/ ${joined.length} handa</span></div>`;
+    acts = `<button class="btn ${all ? 'btn--leaf' : 'btn--gold'} btn--lg" onclick="quizReveal()">${ic('play')}${all ? 'Ipakita ang tanong' : `Ipakita na kahit kulang (${rd}/${joined.length})`}</button>`;
   } else {
     const nQ = qzGameQs().length, q = qzCurQ(), counting = QZ.state === 'live' && Date.now() - QZ.liveAt < 2200;
     const showAns = QZ.mode === 'answer' ? QZ.state === 'locked' : QZ.reveal, more = QZ.round < nQ;
@@ -4460,7 +4463,9 @@ function quizRender() {
       ${rows.length && QZ.state !== 'join' && !QZ.final ? '<button onclick="QZ.final=true;quizRender()">Ipakita ang scoreboard</button>' : ''}
       ${rows.length && QZ.state !== 'join' ? `<button onclick="QZ.edit=!QZ.edit;QZ.final=false;quizRender()">${QZ.edit ? 'Itago ang − / +' : 'I-edit ang score'}</button>` : ''}
       <button onclick="quizEnd()">Tapusin ang game</button></div></details>`;
-  b.innerHTML = `<div class="qz-wrap">${menu}<div class="qz">${main}</div>${strip}</div><div class="tl-actions">${acts}</div>`;
+  // joining and the ready check: the list of players sits on the side
+  const side = (QZ.state === 'join' || QZ.state === 'ready') && !QZ.final ? qzPeopleHTML() : '';
+  b.innerHTML = `<div class="qz-wrap">${menu}<div class="qz-row ${side ? 'has-side' : ''}"><div class="qz">${main}</div>${side}</div>${strip}</div><div class="tl-actions">${acts}</div>`;
   $$('.qz-code').forEach(el => qrCanvas(qzUrl(el.dataset.qr), 520).then(c => { el.innerHTML = ''; el.appendChild(c); }).catch(() => { el.textContent = 'QR'; }));
 }
 function quizUpdate(data) { if (!qzValid()) return Promise.resolve(); return qzDoc().update({ ...data, updated: firebase.firestore.FieldValue.serverTimestamp() }).catch(() => toast('Hindi na-update. Check ang internet.')); }

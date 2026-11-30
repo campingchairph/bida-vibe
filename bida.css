@@ -1458,6 +1458,24 @@ body.in-live .mbar { bottom: 0; padding-bottom: env(safe-area-inset-bottom); }
 .qz-order { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 14px; margin: 0; font: 700 clamp(13px, 1.8vmin, 17px)/1.3 var(--f); color: #ffffffaa; }
 .qz-order .cur { color: var(--gold); }
 .qz-order .out { text-decoration: line-through; opacity: .6; }
+/* joining + ready check: the main area and a side list of everyone who joined */
+.qz-row { flex: 1 1 auto; min-height: 0; display: flex; gap: clamp(10px, 2vmin, 24px); }
+.qz-row > .qz { flex: 1 1 auto; min-width: 0; }
+.qz-ppl { flex: 0 0 clamp(190px, 24vw, 300px); align-self: stretch; margin-top: 40px; overflow-y: auto; padding: 12px; border-radius: 18px; background: #ffffff10; border: 2px solid #ffffff2a; color: #fff; }
+.qz-ppl h3 { margin: 0 0 8px; font: 800 clamp(16px, 2.4vmin, 24px)/1.1 var(--f2); color: #ffffffcc; }
+.qz-ppl h3 b { color: var(--gold); }
+.qz-ppl ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.qz-ppl li { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 12px; background: #ffffff12; font: 800 clamp(14px, 2vmin, 19px)/1.15 var(--f); }
+.qz-ppl li b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qz-ppl li i { flex: none; font-style: normal; font-size: .78em; color: #ffffff99; }
+.qz-ppl li.ok { background: #3E9B4F; }
+.qz-ppl li.ok i { color: #fff; }
+.qz-ppl p { margin: 0; color: #ffffffaa; font-weight: 700; font-size: 14px; }
+.qz-bigcount { display: flex; align-items: baseline; gap: 10px; color: #fff; }
+.qz-bigcount b { font: 800 clamp(56px, 14vmin, 140px)/1 var(--f2); color: var(--gold); }
+.qz-bigcount span { font: 800 clamp(18px, 3vmin, 30px)/1 var(--f); color: #ffffffcc; }
+.qz-bigcount.ok b { color: #7ED98B; }
+@media (max-width: 760px) { .qz-row { flex-direction: column; } .qz-ppl { flex: none; max-height: 34vh; } }
 /* the big scoreboard (ready check, Menu → Scoreboard, final score) */
 .qz-board { list-style: none; margin: 0; padding: 0; width: min(760px, 100%); display: flex; flex-direction: column; gap: 8px; }
 .qz-board li { display: flex; align-items: center; gap: 14px; padding: 10px 16px; border-radius: 16px; background: #ffffff14; border: 2px solid #ffffff2a; color: #fff; font: 800 clamp(18px, 3vmin, 30px)/1.1 var(--f); }
