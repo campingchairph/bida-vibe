@@ -15,7 +15,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="bida.css?v=20261130f">
+<link rel="stylesheet" href="bida.css?v=20261130g">
 <style>
   :root { --rs-h: calc(150px + env(safe-area-inset-bottom)); }
   html, body { overflow-x: clip; }
@@ -208,7 +208,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js" integrity="sha384-yuGdyIzzYtOBlBG6JOWn+Ey9kpq7HocusNuxEGyyohr1eEyXpeEyehIIXC/hznw4" crossorigin="anonymous"></script>
 <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-auth-compat.js" integrity="sha384-lI+CxEx/bCvWP1b0OK13j5HTrTZP7yf1xle8TVOFq2smz6KC1RChTarRV/RHP5PP" crossorigin="anonymous"></script>
 <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore-compat.js" integrity="sha384-nwX2Qpkhc2sv6L0ZPkLefLGguao67toSowvePuQvGF6cG+8MUphGI2uI94Ls3JF7" crossorigin="anonymous"></script>
-<script src="vk-avatars.js?v=20261130f"></script>
+<script src="vk-avatars.js?v=20261130g"></script>
 <script>
 /* Bida-Vibe host remote: control the TV laptop/tablet from a phone.
    Home = big category pads. Each game page puts that game on the TV and has its settings + a big trigger.
@@ -233,7 +233,7 @@
   // Pads only open that page's controls. What the TV shows is changed ONLY with the TV bar at the top.
   const CATS = [['plan', 'Plan', '#0FA3A3'], ['videoke', 'Videoke', '#E2367A'], ['music', 'Music', '#3E9B4F'], ['score', 'Score', '#E4452B'],
     ['raffle', 'Raffle', '#7B4FBF'], ['dice', 'Dice', '#1F6FD1'], ['color', 'Color', '#D4537E'], ['henyo', 'Henyo', '#C8553D'], ['timer', 'Timer', '#1D9E75', 0, 1]];
-  const SCREENS = { videoke: 'Videoke (pila)', stage: 'Kanta (stage)', card: 'Card', games: 'Games', score: 'Scoreboard', raffle: 'Raffle', dice: 'Dice', color: 'Color', henyo: 'Henyo', timer: 'Timer', plan: 'Plan', music: 'Music', sounds: 'Sounds', card_: 'Card' };
+  const SCREENS = { home: 'Home (card + QR)', videoke: 'Videoke (pila)', stage: 'Kanta (stage)', card: 'Card', games: 'Games', score: 'Scoreboard', raffle: 'Raffle', dice: 'Dice', color: 'Color', henyo: 'Henyo', timer: 'Timer', plan: 'Plan', music: 'Music', sounds: 'Sounds', card_: 'Card' };
 
   const key = new URLSearchParams(location.search).get('k') || '';
   const S = { st: null, page: store.get('bv_rm_page', 'home'), sheet: '', lib: [], mlib: [], q: '', mq: '', mcat: '', who: store.get('bv_rm_who', { name: '', av: '', ph: '' }),
@@ -351,7 +351,8 @@
         <button class="btn ${m.on ? 'btn--ink' : 'btn--chili'}" onclick="RM.music('toggle')" aria-label="${m.on ? 'Pause' : 'Play'}">${ic(m.on ? 'pause' : 'play')}</button>
         <button class="btn btn--ghost" onclick="RM.music('next')" aria-label="Next">${ic('next')}</button></div>
       ${m.pro ? `<div class="rp-row" style="margin-top:8px"><button class="btn ${m.duck ? 'btn--magenta' : 'btn--ghost'}" onclick="RM.music('talk')">${m.duck ? 'Balik music' : 'Talk (hinaan)'}</button>
-        <button class="btn ${m.faded ? 'btn--magenta' : 'btn--ghost'}" onclick="RM.music('fade')">${m.faded ? 'Fade in' : 'Fade out'}</button></div>` : ''}`;
+        <button class="btn ${m.faded ? 'btn--magenta' : 'btn--ghost'}" onclick="RM.music('fade')">${m.faded ? 'Fade in' : 'Fade out'}</button></div>` : ''}
+      ${m.src === 'youtube' ? `<button class="btn btn--block ${m.vidtv ? 'btn--magenta' : 'btn--ghost'}" style="margin-top:8px" onclick="RM.music('vidtv')">${ic('tv')}${m.vidtv ? 'Itago ang video sa display' : 'Ipakita ang video sa display'}</button>` : ''}`;
   }
   function filesHTML(m) {
     const f = m.files || []; if (!f.length) return '';
@@ -531,13 +532,13 @@
     }
     if (S.sheet === 'tv') {
       const cur = t.screen;
-      const opts = ['videoke', 'stage', 'card', 'games', 'score', 'raffle', 'dice', 'color', 'henyo'];
+      const opts = ['home', 'videoke', 'stage', 'card', 'games', 'score', 'raffle', 'dice', 'color', 'henyo'];
       $('#rsh-in').innerHTML = `<div class="rsh-h"><h3>Ipakita sa display</h3><button class="rp-back" onclick="RM.sheet('')" aria-label="Close">${ic('x')}</button></div>
         <div class="tv-opts">${opts.map(id => `<button class="${cur === id ? 'on' : ''}" onclick="RM.tv('${id}')">${SCREENS[id]}</button>`).join('')}
           <button class="${(S.st.timer || {}).on ? 'on' : ''}" onclick="RM.tv('${(S.st.timer || {}).on ? 'tm-close' : 'timer'}')">${(S.st.timer || {}).on ? 'Itago ang Timer' : 'Timer'}</button></div>
         <div class="rp-row" style="margin-top:12px">${t.view === 'tv' ? `<button class="btn btn--ink" onclick="RM.tv('host')">Host view</button>` : ''}
           <button class="btn btn--ghost" onclick="RM.tv('close')">Close display</button></div>
-        <p class="rp-note">Sa display view, games at videoke lang ang nakikita ng mga bisita.</p>`;
+        <p class="rp-note">Sa display view, card, games at videoke lang ang nakikita ng mga bisita.</p>`;
     } else {
       $('#rsh-in').innerHTML = `<div class="rsh-h"><h3>Music queue</h3><button class="rp-back" onclick="RM.sheet('')" aria-label="Close">${ic('x')}</button></div>
         ${nowHTML(m)}<div class="rp-sec">${playlistHTML(m)}</div>

@@ -21,7 +21,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="bida.css?v=20261130f">
+<link rel="stylesheet" href="bida.css?v=20261130g">
 </head>
 <body>
 
@@ -152,6 +152,7 @@
   <div class="mbar-panel" id="mbar-panel">
     <div class="mbp-grid">
       <div class="yt-dock" id="yt-dock" aria-label="Video preview"></div>
+      <div class="mtv-now" id="mtv-now" aria-hidden="true"></div>
       <div class="mbp-side">
         <div class="slider-row"><label for="mb-vol-2">Volume</label><output></output>
           <input type="range" class="mb-vol" id="mb-vol-2" min="0" max="1" step="0.01" oninput="setMaster(+this.value)"></div>
@@ -213,8 +214,10 @@
   <svg class="vk-flags vk-flags--bot" id="vk-flags-bot" aria-hidden="true"></svg>
   <div class="vk-title" id="vk-title" hidden></div>
   <div class="vk-singer" id="vk-singer" hidden></div>
-  <ol class="vk-side" id="vk-side" aria-label="Pila ng kakanta"></ol>
-  <div class="vk-qr" id="vk-qr" hidden aria-label="QR code para kumanta"></div>
+  <div class="vk-left">
+    <ol class="vk-side" id="vk-side" aria-label="Pila ng kakanta"></ol>
+    <div class="vk-qr" id="vk-qr" hidden aria-label="QR code para kumanta"></div>
+  </div>
   <div class="vk-intro" id="vk-intro" hidden aria-live="polite"></div>
   <div class="vk-score" id="vk-score" hidden></div>
 </section>
@@ -246,10 +249,10 @@
 
 <!-- Firebase (sign-in, guest links, remote) is loaded by bida-app.js AFTER the app is usable,
      still pinned with SRI (see FB_SDK), so the buttons work right away even on slow phone data -->
-<script src="vk-avatars.js?v=20261130f"></script>
-<script src="bida-content.js?v=20261130f"></script>
-<script src="quiz-bank.js?v=20261130f"></script>
-<script src="vk-bodies.js?v=20261130f"></script>
-<script src="bida-app.js?v=20261130f"></script>
+<script src="vk-avatars.js?v=20261130g"></script>
+<script src="bida-content.js?v=20261130g"></script>
+<script src="quiz-bank.js?v=20261130g"></script>
+<script src="vk-bodies.js?v=20261130g"></script>
+<script src="bida-app.js?v=20261130g"></script>
 </body>
 </html>

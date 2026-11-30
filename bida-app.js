@@ -350,7 +350,7 @@ function enterApp(tab) {
   $('#landing').hidden = true; $('#app').hidden = false; document.body.classList.add('in-app');
   goTab(tab || BIDA.tab || 'plan');
   requestAnimationFrame(renderAllBunting);
-  braveNudge();
+  braveNudge(); tvhSync(); mtvSync();
 }
 /* ---- Offline mode ----
    sw.js keeps a copy of the app, so games, plan, timer, scoreboard, raffle and pads open with no signal.
@@ -465,7 +465,7 @@ function welDone() {
 }
 function showLanding() {
   $('#landing').hidden = false; $('#app').hidden = true; document.body.classList.remove('in-app');
-  requestAnimationFrame(renderAllBunting);
+  requestAnimationFrame(renderAllBunting); tvhSync(); mtvSync();
 }
 
 /* ---------- Host view / TV view ----------
@@ -487,6 +487,8 @@ function applyView() {
   document.body.classList.toggle('is-free', !BIDA.premium);
   document.body.classList.toggle('tv-mode', isTV());
   const b = $('#view-btn'); if (b) b.innerHTML = isTV() ? `${ic('people')}<span>Host view</span>` : `${ic('tv')}<span>TV view</span>`;
+  if (!isTV()) TVH.tab = false;
+  tvhSync(); mtvSync();
 }
 function setView(v) {
   BIDA.view = v === 'tv' ? 'tv' : 'host'; saveState(); applyView();
@@ -503,7 +505,7 @@ function tvGuide() {
   openSheet(`<div class="sheet-head"><h3>Ilagay sa TV</h3><button class="icon-btn" onclick="closeSheet()" aria-label="Close">${ic('x')}</button></div>
     <ol class="tvg">
       <li><b>1</b><span>I-connect ang laptop o tablet sa TV: HDMI cable, o screen mirroring / cast.</span></li>
-      <li><b>2</b><span>Tap ang <b>TV view</b>. Games at videoke lang ang makikita ng guests, walang setup.</span></li>
+      <li><b>2</b><span>Tap ang <b>TV view</b>. Card ng event, gumagalaw na design at videoke QR lang ang makikita ng guests, walang menus.</span></li>
       <li><b>3</b><span>Gawing remote ang phone mo: scan ang QR at ilagay ang PIN.</span></li>
     </ol>
     <button class="btn btn--magenta btn--block" onclick="tvGuideGo()">${ic('tv')}I-TV view na</button>
@@ -518,6 +520,7 @@ function tvScreen() {
   if (!$('#tl-stage').hidden) return TL.kind;
   if (!$('#sb-stage').hidden) return 'score';
   if (!$('#vk-stage').hidden) return 'stage';
+  if (tvhOn()) return 'home';
   return BIDA.tab;
 }
 // The phone remote picks the screen; the TV switches to TV view by itself
@@ -526,9 +529,10 @@ function tvShow(v) {
   if (v === 'host') { setView('host'); return; }
   if (v === 'go') { tvGo(); return; }
   if (v === 'timer') { timerOpen(); rmtPublish(); return; }          // the timer floats over whatever is showing
-  if (v === 'close') { closeAll(); if (!$('#vk-stage').hidden) vkClose(); rmtPublish(); return; }
+  if (v === 'close') { closeAll(); if (!$('#vk-stage').hidden) vkClose(); TVH.tab = false; tvhSync(); mtvSync(); rmtPublish(); return; }
   if (!isTV()) setView('tv');
   closeAll(); if (v !== 'stage' && !$('#vk-stage').hidden) vkClose();
+  if (v === 'home' || v === 'videoke' || v === 'games') { TVH.tab = v !== 'home'; tvhSync(); mtvSync(); }
   if (v === 'card') cardShowTV();
   else if (v === 'videoke' || v === 'games') { if (BIDA.tab !== v) goTab(v); else RENDER[v](); }
   else if (v === 'stage') vkStart();
@@ -546,6 +550,180 @@ function tvGo() {
   else if (!$('#sb-stage').hidden) sbWinner();
   else if (!$('#gtimer').hidden) timerToggle();
 }
+
+/* ---------- TV home: what guests see while the host sets things up ----------
+   Only the card's background with its decorations moving, the event name, the subtitle and the
+   videoke QR, between the app's flag rows. No date, place, welcome text, RSVP or menus. */
+const TVH = { tab: false, raf: 0, last: 0, t0: 0, W: 1920, H: 1080, qrUrl: '' };
+const tvhOn = () => isTV() && !TVH.tab && !$('#app').hidden;
+function tvhEl() {
+  let el = $('#tv-home'); if (el) return el;
+  el = document.createElement('section'); el.id = 'tv-home'; el.className = 'tvh'; el.hidden = true; el.setAttribute('aria-label', 'TV screen');
+  el.innerHTML = `<canvas class="tvh-cv" aria-hidden="true"></canvas>
+    <svg class="vk-flags vk-flags--top tvh-flags" aria-hidden="true"></svg><svg class="vk-flags vk-flags--bot tvh-flags" aria-hidden="true"></svg>
+    <div class="tvh-mid"><h1 class="tvh-name"></h1><p class="tvh-sub"></p>
+      <div class="tvh-qr" hidden><div class="tvh-qr-c"></div><b>Grab the mic!</b><small>Scan and pick your song</small></div></div>
+    <button class="btn btn--ghost btn--sm tvh-exit" onclick="setView('host')">${ic('people')}Host view</button>`;
+  document.body.appendChild(el);
+  return el;
+}
+function tvhSync() {
+  const on = tvhOn(), el = on ? tvhEl() : $('#tv-home');
+  if (!el) return;
+  el.hidden = !on; document.body.classList.toggle('tvh-on', on);
+  if (!on) { cancelAnimationFrame(TVH.raf); TVH.raf = 0; return; }
+  tvhRender();
+  if (!TVH.raf) TVH.raf = requestAnimationFrame(tvhFrame);
+}
+function tvhRender() {
+  const el = $('#tv-home'); if (!el || el.hidden) return;
+  tvhRenderText(); tvhSize(); tvhQR();
+}
+function tvhRenderText() {
+  const el = $('#tv-home'); if (!el || el.hidden) return;
+  ensureCard();
+  const th = cardTheme(), c = BIDA.card;
+  el.style.setProperty('--tvh-bg', th.bg); el.style.setProperty('--tvh-fg', th.fg); el.style.setProperty('--tvh-ac', th.accent);
+  el.classList.toggle('tvh-photo', th.id === 'own');
+  const name = c.title || BIDA.event.name || eventType().label, nm = $('.tvh-name', el);
+  if (nm.textContent !== name) nm.textContent = name;
+  const sub = $('.tvh-sub', el); if (sub.textContent !== (c.sub || '')) sub.textContent = c.sub || ''; sub.hidden = !c.sub;
+}
+function tvhSize() {
+  const el = $('#tv-home'); if (!el || el.hidden) return;
+  const cv = $('.tvh-cv', el), w = el.clientWidth || innerWidth, h = el.clientHeight || innerHeight, k = Math.min(devicePixelRatio || 1, 1.5);
+  cv.width = Math.round(w * k); cv.height = Math.round(h * k);
+  TVH.W = 1920; TVH.H = 1920 * h / w;                       // the card's own drawing units: 1920 wide
+  const fh = Math.round(Math.max(54, Math.min(120, h * .1))), [top, bot] = $$('.tvh-flags', el);
+  const topH = vkFlagRow(top, fh, fh * .16); vkFlagRow(bot, Math.round(fh * .85), fh * .1);
+  el.style.setProperty('--flags-h', topH + 'px'); document.body.style.setProperty('--tvh-flags', topH + 'px');
+}
+async function tvhQR() {
+  const box = $('#tv-home .tvh-qr'); if (!box) return;
+  if (!vkRoomValid()) { box.hidden = true; TVH.qrUrl = ''; if (AUTH.user && BIDA.premium) vkMakeRoom(true); return; }
+  const url = vkRoomUrl(BIDA.vk.room.id);
+  if (url === TVH.qrUrl && !box.hidden) return;
+  try { const cv = await qrCanvas(url, 360); const c = $('.tvh-qr-c', box); c.innerHTML = ''; c.appendChild(cv); TVH.qrUrl = url; box.hidden = false; } catch (e) { box.hidden = true; }
+}
+// ~30 frames a second; stops drawing while a game, the videoke or the music video covers it
+function tvhFrame(now) {
+  TVH.raf = requestAnimationFrame(tvhFrame);
+  if (now - TVH.last < 32 || document.hidden) return;
+  TVH.last = now;
+  if (now - (TVH.txtAt || 0) > 3000) { TVH.txtAt = now; tvhRenderText(); }    // picks up a new name/subtitle (account sync)
+  if (!$('#vk-stage').hidden || !$('#sb-stage').hidden || !$('#tl-stage').hidden || ($('#card-tv') && !$('#card-tv').hidden) || document.body.classList.contains('mtv')) return;
+  const cv = $('#tv-home .tvh-cv'); if (!cv) return;
+  const ctx = cv.getContext('2d'), W = TVH.W, H = TVH.H, t = now / 1000;
+  ctx.setTransform(cv.width / W, 0, 0, cv.height / H, 0, 0);
+  const th = cardTheme();
+  if (th.id !== TVH.thId) { TVH.thId = th.id; tvhRenderText(); }     // theme changed (account sync): new text colours too
+  ctx.fillStyle = th.bg; ctx.fillRect(0, 0, W, H);
+  try { (TVH_ANIM[th.id] || TVH_ANIM.confetti)(ctx, W, H, t, th); } catch (e) { }
+}
+addEventListener('resize', () => { if (tvhOn()) tvhSize(); });
+
+// Moving decorations, one painter per card theme (t = seconds)
+const TVH_COLS = ['#E2367A', '#F6B21B', '#0FA3A3', '#E4452B', '#3E9B4F'];
+function tvhFall(ctx, W, H, t, n, seed, draw, speed = 60, band = [0, 1]) {
+  const rnd = seeded(seed);
+  for (let i = 0; i < n; i++) {
+    const bx = rnd(), by = rnd(), sp = speed * (.6 + rnd() * .8), ph = rnd() * 6.3;
+    const x = (band[0] + (band[1] - band[0]) * bx) * W + Math.sin(t * .8 + ph) * 26;
+    const y = ((by * (H + 80) + t * sp) % (H + 80)) - 40;
+    draw(x, y, i, t + ph);
+  }
+}
+function tvhLights(ctx, W, y, sag, t, n = 26) {
+  ctx.strokeStyle = '#1E1A16'; ctx.lineWidth = 4;
+  ctx.beginPath(); ctx.moveTo(-10, y); ctx.quadraticCurveTo(W / 2, y + sag * 2, W + 10, y); ctx.stroke();
+  const cols = ['#FFE08A', '#FF6B6B', '#7AD8FF', '#9CFF8A', '#FF9BE0'];
+  for (let i = 0; i < n; i++) {
+    const u = (i + .5) / n, x = u * W, yy = y + 4 * sag * u * (1 - u) + 14;
+    const a = .35 + .65 * (.5 + .5 * Math.sin(t * 3 + i * 1.7));
+    ctx.save(); ctx.globalAlpha = a; ctx.shadowColor = cols[i % 5]; ctx.shadowBlur = 26;
+    ctx.beginPath(); ctx.ellipse(x, yy, 11, 15, 0, 0, 7); ctx.fillStyle = cols[i % 5]; ctx.fill(); ctx.restore();
+    ctx.fillStyle = '#1E1A16'; ctx.fillRect(x - 6, yy - 20, 12, 8);
+  }
+}
+function tvhSwingParol(ctx, x, len, r, col, t, ph) {
+  ctx.save(); ctx.translate(x, 0); ctx.rotate(Math.sin(t * 1.3 + ph) * .1);
+  ctx.strokeStyle = '#1E1A16'; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, len - r); ctx.stroke();
+  parol(ctx, 0, len, r, col, '#F6B21B'); ctx.restore();
+}
+function tvhConfettiBit(ctx, x, y, i, t, cols) {
+  ctx.save(); ctx.translate(x, y); ctx.rotate(t * 2 + i); ctx.scale(1, Math.cos(t * 3 + i)); ctx.fillStyle = cols[i % cols.length];
+  if (i % 3 === 0) { ctx.beginPath(); ctx.arc(0, 0, 10, 0, 7); ctx.fill(); } else ctx.fillRect(-15, -6, 30, 12);
+  ctx.restore();
+}
+function tvhTwinkleStar(ctx, x, y, r, col, t, ph, n = 4, inner = .35) {
+  const s = .6 + .4 * (.5 + .5 * Math.sin(t * 2.2 + ph));
+  starPath(ctx, x, y, r * s, n, inner); ctx.fillStyle = col; ctx.fill();
+}
+const TVH_ANIM = {
+  parol(ctx, W, H, t) {
+    tvhFall(ctx, W, H, t, 40, 7, (x, y) => { ctx.beginPath(); ctx.arc(x, y, 5, 0, 7); ctx.fillStyle = 'rgba(255,246,229,.35)'; ctx.fill(); }, 35);
+    tvhLights(ctx, W, H * .2, 22, t);
+    [[.1, .24, 80, '#E4452B', 0], [.27, .15, 64, '#F6B21B', 1.2], [.73, .15, 64, '#E2367A', 2.1], [.9, .24, 84, '#F6B21B', .6]].forEach(([x, l, r, c, p]) => tvhSwingParol(ctx, W * x, H * l + 60, r, c, t, p));
+  },
+  noche(ctx, W, H, t) {
+    tvhFall(ctx, W, H, t, 90, 3, (x, y, i) => { ctx.beginPath(); ctx.arc(x, y, 4 + (i % 4) * 2, 0, 7); ctx.fillStyle = 'rgba(255,255,255,.6)'; ctx.fill(); }, 45);
+    tvhLights(ctx, W, H * .16, 20, t);
+    [[W * .1, H * .82], [W * .9, H * .82]].forEach(([x, y], i) => { ctx.save(); ctx.translate(x, y); ctx.rotate(Math.sin(t + i) * .12); starPath(ctx, 0, 0, 70); ctx.fillStyle = '#F6B21B'; ctx.fill(); ctx.lineWidth = 5; ctx.strokeStyle = '#1E1A16'; ctx.stroke(); ctx.restore(); });
+  },
+  banderitas(ctx, W, H, t) {
+    tvhFall(ctx, W, H, t, 50, 21, (x, y, i, tt) => tvhConfettiBit(ctx, x, y, i, tt, TVH_COLS), 50);
+    [[0, H * .16, W * .45, H * .26], [W, H * .16, W * .55, H * .26]].forEach(([x0, y0, x1, y1], k) => {
+      ctx.strokeStyle = '#1E1A16'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(x0, y0); ctx.quadraticCurveTo((x0 + x1) / 2, y1 + 30, x1, y0 + 20); ctx.stroke();
+      for (let i = 0; i < 9; i++) {
+        const u = (i + .5) / 9, x = x0 + (x1 - x0) * u, y = (1 - u) * (1 - u) * y0 + 2 * u * (1 - u) * (y1 + 30) + u * u * (y0 + 20);
+        ctx.save(); ctx.translate(x, y); ctx.rotate(Math.sin(t * 2 + i + k) * .15);
+        ctx.beginPath(); ctx.moveTo(-22, 0); ctx.lineTo(22, 0); ctx.lineTo(0, 46); ctx.closePath(); ctx.fillStyle = TVH_COLS[(i + k) % 5]; ctx.fill(); ctx.stroke(); ctx.restore();
+      }
+    });
+  },
+  pamilya(ctx, W, H, t) {
+    [[0, .16], [.84, 1]].forEach((band, k) => tvhFall(ctx, W, H, t, 14, 11 + k, (x, y, i, tt) => {
+      ctx.save(); ctx.translate(x, y); ctx.rotate(tt); ctx.beginPath(); ctx.ellipse(0, 0, 34, 18, 0, 0, 7); ctx.fillStyle = i % 3 ? '#3E9B4F' : '#F6B21B'; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = '#1E1A16'; ctx.stroke(); ctx.restore();
+    }, 40, band));
+  },
+  confetti(ctx, W, H, t) { tvhFall(ctx, W, H, t, 110, 5, (x, y, i, tt) => tvhConfettiBit(ctx, x, y, i, tt, TVH_COLS), 70); },
+  lobo(ctx, W, H, t) {
+    [[.08, .2, 70, '#E2367A'], [.2, .14, 55, '#F6B21B'], [.8, .14, 62, '#0FA3A3'], [.92, .22, 50, '#E4452B'], [.07, .78, 52, '#3E9B4F'], [.93, .76, 66, '#E2367A']]
+      .forEach(([x, y, r, c], i) => { ctx.save(); ctx.translate(W * x, H * y + Math.sin(t * 1.1 + i) * 16); ctx.rotate(Math.sin(t * .9 + i) * .06); balloon(ctx, 0, 0, r, c); ctx.restore(); });
+    [[.15, .3], [.7, .85]].forEach((band, k) => tvhFall(ctx, W, H, t, 4, 17 + k, (x, y, i) => balloon(ctx, x, H - y, 24, TVH_COLS[(i + k * 2) % 5]), 50, band));
+  },
+  gabi(ctx, W, H, t) {
+    const rnd = seeded(9);
+    for (let i = 0; i < 46; i++) tvhTwinkleStar(ctx, rnd() * W, rnd() * H * .2 + 90, 8 + rnd() * 10, i % 2 ? '#F6B21B' : '#FFF6E5', t, i);
+    for (let i = 0; i < 34; i++) tvhTwinkleStar(ctx, rnd() * W, H - 90 - rnd() * H * .14, 8 + rnd() * 9, i % 2 ? '#E2367A' : '#0FA3A3', t, i * 1.3);
+  },
+  opisina(ctx, W, H, t) {
+    ctx.strokeStyle = '#E8C26A'; ctx.lineWidth = 6; ctx.strokeRect(44, 90, W - 88, H - 160); ctx.lineWidth = 2; ctx.strokeRect(68, 114, W - 136, H - 208);
+    [[68, 114], [W - 68, 114], [68, H - 94], [W - 68, H - 94]].forEach(([x, y], i) => tvhTwinkleStar(ctx, x, y, 26, '#E8C26A', t, i));
+    tvhFall(ctx, W, H, t, 30, 31, (x, y, i, tt) => tvhTwinkleStar(ctx, x, H - y, 7, 'rgba(232,194,106,.7)', tt, i), 30);
+  },
+  binyag(ctx, W, H, t) {
+    const cloud = (x, y, s) => { ctx.fillStyle = '#FFFFFF'; ctx.strokeStyle = '#1F3B5C'; ctx.lineWidth = 3; ctx.beginPath(); [[0, 0, 40], [38, -14, 46], [80, 0, 38]].forEach(([dx, dy, r]) => { ctx.moveTo(x + (dx + r) * s, y + dy * s); ctx.arc(x + dx * s, y + dy * s, r * s, 0, 7); }); ctx.fill(); ctx.stroke(); };
+    [[.2, 1.3, 12], [.3, 1.1, 18], [.82, 1.1, 15], [.74, 1.4, 10]].forEach(([y, s, sp], i) => cloud(((i * 520 + t * sp) % (W + 300)) - 200, H * y, s));
+    tvhFall(ctx, W, H, t, 24, 41, (x, y, i, tt) => tvhTwinkleStar(ctx, x, H - y, 8, 'rgba(111,168,220,.7)', tt, i), 25);
+  },
+  byahe(ctx, W, H, t) {
+    [['#F6B21B', .8], ['#E4452B', .85], ['#C8553D', .9], ['#1F5A3A', .95]].forEach(([c, y]) => { ctx.fillStyle = c; ctx.fillRect(0, H * y, W, H * .06); });
+    ctx.beginPath(); ctx.arc(W * .82, H * .8 + Math.sin(t * .6) * 8, 110, Math.PI, 0); ctx.fillStyle = '#F6B21B'; ctx.fill();
+    const u = (t * .06) % 1, x = -100 + u * (W + 200), y = H * .24 - Math.sin(u * Math.PI) * 60;
+    ctx.save(); ctx.translate(x, y); ctx.rotate(-.12 + u * .24); ctx.fillStyle = '#0FA3A3'; ctx.strokeStyle = '#1E1A16'; ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.moveTo(-60, 0); ctx.lineTo(50, -8); ctx.lineTo(70, 0); ctx.lineTo(50, 8); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-20, -44); ctx.lineTo(10, -4); ctx.moveTo(0, 0); ctx.lineTo(-20, 44); ctx.lineTo(10, 4); ctx.fill(); ctx.stroke(); ctx.restore();
+  },
+  pista(ctx, W, H, t) {
+    tvhFall(ctx, W, H, t, 80, 13, (x, y, i, tt) => tvhConfettiBit(ctx, x, y, i, tt, ['#F6B21B', '#0FA3A3', '#FFF6E5']), 65);
+    tvhLights(ctx, W, H * .18, 22, t);
+  },
+  own(ctx, W, H, t, th) {
+    th.deco(ctx, W, H);
+    tvhFall(ctx, W, H, t, 26, 51, (x, y, i, tt) => tvhTwinkleStar(ctx, x, H - y, 9, 'rgba(255,246,229,.75)', tt, i), 30);
+  }
+};
 
 /* ---------- Tabs ---------- */
 const RENDER = { plan: renderPlan, card: renderCard, games: renderGames, videoke: renderVideoke, sounds: renderSounds, music: renderMusic };
@@ -2541,9 +2719,20 @@ function musicSkip(d) {
 /* ---- The music bar ---- */
 let barSrc = '';
 // The YouTube music video floats on screen while YouTube is the source (never hidden while it plays)
+// Music video on the TV (breaks, kainan): the playing YouTube video fills the TV screen between the flags
+function mtvSync() {
+  const on = isTV() && !TVH.tab && !!BIDA.music.vidTV && M.kind === 'youtube';
+  document.body.classList.toggle('mtv', on);
+  const n = $('#mtv-now'); if (n) n.innerHTML = on && M.title ? `${ic('music')}<span>${esc(M.title)}</span>` : '';
+}
+function musicVidTV(on) {
+  BIDA.music.vidTV = on === undefined ? !BIDA.music.vidTV : !!on; saveState(); mtvSync(); rmtPublish();
+  if (BIDA.tab === 'music' && !$('#app').hidden) renderMusic();
+  toast(BIDA.music.vidTV ? (isTV() ? 'Video ng music: nasa TV na' : 'Video ng music: lalabas sa TV view') : 'Video ng music: off');
+}
 function updateBar(src) {
   if (src) barSrc = src;
-  rmtPublish();
+  rmtPublish(); mtvSync();
   const has = !!M.kind;
   $('#mb-title').textContent = has ? (M.title || barSrc) : 'Walang music';
   $('#mb-sub').textContent = has ? [barSrc, M.pos, M.faded ? 'faded out' : ''].filter(Boolean).join(' · ') : (ytLinks().length ? 'Tap para i-play ang naka-save' : 'Tap para mag-set ng music');
@@ -2730,6 +2919,7 @@ function renderMusic() {
           <button class="mu-skip" onclick="musicSkip(1)" aria-label="Next">${ic('next')}</button>
         </div>
         <span class="jbx-sub">${src === 'spotify' ? 'Spotify ang tutugtog.' : 'Hihina ang music pag pinindot ang Talk sa baba.'}</span>
+        ${src === 'youtube' ? `<label class="toggle mu-vidtv"><input type="checkbox" ${BIDA.music.vidTV ? 'checked' : ''} onchange="musicVidTV(this.checked)">Ipakita ang video sa TV (pang-break o kainan)</label>` : ''}
       </div>
       ${queue ? `<div class="jbx-panel vk-queue">${queue}</div>` : ''}
       </div>
@@ -3420,7 +3610,7 @@ async function vkMakeRoom(silent) {
       expires: firebase.firestore.Timestamp.fromMillis(exp), queue: [], now: null, updated: firebase.firestore.FieldValue.serverTimestamp() });
   } catch (e) { toast(/permission/i.test(e.message) ? 'Hindi pa naka-publish ang bagong Firestore rules' : 'Hindi nagawa ang link. Try ulit.'); return; }
   vkState().room = { id, owner: AUTH.user.uid, exp }; saveState();
-  vkListen(); vkPublish(); if (BIDA.tab === 'videoke') renderVideoke(); if (!silent) vkShowQR(); if (!$('#vk-stage').hidden) vkStageQR();
+  vkListen(); vkPublish(); if (BIDA.tab === 'videoke') renderVideoke(); if (!silent) vkShowQR(); if (!$('#vk-stage').hidden) vkStageQR(); tvhQR();
 }
 async function vkShareRoom() {
   if (!vkRoomValid()) return;
@@ -3648,7 +3838,7 @@ function vkFlagRow(svg, flagH, sag) {
   let s = `<path d="M-10 4 Q${W / 2} ${4 + sag * 2} ${W + 10} 4" fill="none" stroke="#1E1A16" stroke-width="3"/>`;
   for (let i = 0; i < n; i++) {
     const x = i * (fw + gap) + gap / 2, y = 3 + Math.sin(((x + fw / 2) / W) * Math.PI) * sag;
-    s += `<g transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${i % 2 ? 2 : -2} ${(fw / 2).toFixed(1)} 0)"><path d="${flagPath(fw, flagH, i)}" fill="${VK_FLAG_COLS[i % 5]}" fill-rule="evenodd" stroke="#1E1A16" stroke-width="2.5" stroke-linejoin="round"/></g>`;
+    s += `<g transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${i % 2 ? 2 : -2} ${(fw / 2).toFixed(1)} 0)"><path class="pf" style="--d:${(i % 5) * -.37}s" d="${flagPath(fw, flagH, i)}" fill="${VK_FLAG_COLS[i % 5]}" fill-rule="evenodd" stroke="#1E1A16" stroke-width="2.5" stroke-linejoin="round"/></g>`;
   }
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('width', W); svg.setAttribute('height', H); svg.innerHTML = s;
   return H;
@@ -3721,7 +3911,7 @@ function vkBodySvg(ph, av, body) {
   const face = ph && vkPhotoBody(ph) ? `<image href="${ph}" x="${HX - HR - fx * z}" y="${HY - HR - fy * z}" width="${VK_POSE.W * z}" height="${VK_POSE.H * z}" preserveAspectRatio="none" clip-path="url(#vkb-face)"/>`
     : ph ? `<image href="${ph}" x="${HX - HR}" y="${HY - HR}" width="${HR * 2}" height="${HR * 2}" preserveAspectRatio="xMidYMid slice" clip-path="url(#vkb-face)"/>`
     : `<g clip-path="url(#vkb-face)"><g transform="translate(${HX - HR} ${HY - HR}) scale(${HR * 2 / 60})">${vkAvatar(av, 60)}</g></g>`;
-  return `<svg class="vk-stick" viewBox="-8 ${top} ${W + 16} ${H - top + 4}" aria-hidden="true">
+  return `<svg class="vk-stick" viewBox="-8 ${top} ${W + 16} ${H - top}" aria-hidden="true">
       <defs><clipPath id="vkb-face"><circle cx="${HX}" cy="${HY}" r="${HR}"/></clipPath></defs>
       <g>${rot(2.5, W / 2, H, '1.8s')}
         ${B.inner}
@@ -4794,7 +4984,7 @@ function rmtState() {
     plan: BIDA.program.slice(0, 60).map((p, i) => ({ id: p.id, t: String(p.title || '').slice(0, 80), min: p.min, done: !!p.done, next: i === nxt, note: String(p.note || '').slice(0, 200) })),
     pads: padList().filter(p => canPlaySound(p.id)).slice(0, 40).map(p => ({ id: p.id, n: p.name.slice(0, 24), c: p.c })),
     music: { has: !!M.kind, on: !!M.playing, t: String(M.title || '').slice(0, 90), duck: !!M.ducked, faded: !!M.faded, pro: !!BIDA.premium,
-      kind: M.kind || '', src: BIDA.music.src, vk: vkSinging(), idx: M.kind === 'youtube' ? BIDA.music.ytIdx : -1, fi: M.kind === 'local' ? M.qi : -1, cat: plCat(),
+      kind: M.kind || '', src: BIDA.music.src, vk: vkSinging(), vidtv: !!BIDA.music.vidTV, idx: M.kind === 'youtube' ? BIDA.music.ytIdx : -1, fi: M.kind === 'local' ? M.qi : -1, cat: plCat(),
       free: BIDA.premium ? null : BIDA_CONFIG.freeMusic,
       list: ytLinks().slice(0, 200).map((l, i) => ({ t: ytLabel(l, i).slice(0, 80), y: l.v || '', g: ytCat(l), ok: ytCanUse(i), pl: !!l.list })),
       files: musicFilesOk().slice(0, 100).map(f => f.name.slice(0, 60)) },
@@ -4858,6 +5048,7 @@ function rmtRun(d) {
     case 'pad': if (soundEntry(v) && canPlaySound(v)) playSound(v); break;
     case 'stop': if (CUR_PAD) { try { CUR_PAD.src.stop(); } catch (e) { } } break;
     case 'music':
+      if (v === 'vidtv') { musicVidTV(); break; }
       if (['play', 'playf', 'plcat', 'plplay', 'add'].includes(v)) { rmtMusic(v, n, String(d.s || '')); break; }
       if (!M.kind) {
         // nothing started on the TV yet: Play starts the playlist (the current song, or the first one this account can play)
@@ -5969,7 +6160,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
 /* ---------- exports for inline handlers ---------- */
 Object.assign(window, { toggleView, setView, tvShow, henyoSetup, henyoCat, henyoShow, henyoNext, henyoHide, henyoTimer, timerPreset, raffleSetup, raffleNames, raffleMode, raffleShow, raffleGo, diceSetup, diceSet, diceShow, diceRoll, colorSetup, colorToggle, colorShow, colorGo, tlClose, tlFull, tlSettings, tlWinClose, toolsState, timerOpen, timerToggle, timerAdd, timerReset, timerEdit, timerBig, timerClose, cardShowTV, cardHideTV, cardTVFull, sbSetup, sbMode, sbTitle, sbName, sbColor, sbAddTeam, sbDel, sbReset, sbWinToggle, sbWinClose, sbShow, sbHide, sbAdd, sbWinner, sbFull, rmtSheet, rmtStart, rmtCopy, rmtStop, cardUploadBg, cardRemoveBg, CARD_UI_more: open => { CARD_UI.more = open; },
-  BIDA_CONFIG, $, enterApp, showLanding, goTab, setEv, pickEventType,
+  BIDA_CONFIG, $, enterApp, showLanding, goTab, setEv, pickEventType, musicVidTV, setView,
   moveSeg, resetProgram, editSeg, saveSeg, deleteSeg, pickKind, pickMin, toggleDone,
   setCard, resetCard, downloadCard, shareCard,
   openReceipt, copyRefLink, quizSetup, quizStart, quizShow, quizRound, quizLock, quizMark, quizEnd, quizSpot, quizPt, quizRight, quizSteal, quizReveal, qzPick, qzSwap, qzStep, qzNames,qzQSet, qzQOpt, qzQType, qzQAdd, qzQDel, QZ, rsvpSheet, rsvpStart, rsvpShare, rsvpCopy, rsvpDel, rsvpToRaffle, rsvpStop, rafflePicked, raffleClearPicked, quickAddGame, cardThemeSheet, cardPickTheme, trialStart, welPickDate, welOpt, fitToEnd, tvGuideGo, tvGuideRemote, shareTrialLink, openReferrals, revokeTrial, actRaffle, rmtKick, welType, welSet, welGo, welDone, cleanNames, vkPlayBtn, vkReserve, vkPickAv, vkPickCam, vkReserveGo, vkQMove, vkQDel, vkScoreToggle, braveCopy, vkFind, vkStart, vkClose, vkNext, vkFullscreen, vkAddMine,
