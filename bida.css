@@ -1362,7 +1362,15 @@ body.in-live .mbar { bottom: 0; padding-bottom: env(safe-area-inset-bottom); }
 .rf-picked-acts { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 6px; font-size: 13px; }
 .rp-picked { margin: 6px 0 0; padding-left: 22px; font-weight: 800; line-height: 1.6; }
 /* RSVP (host) */
-.rsvp-btn { position: relative; }
+.rsvp-btn { position: relative; display: inline-flex !important; flex-direction: row; align-items: center; justify-content: center; width: auto !important; padding: 0 12px 0 10px; gap: 5px; border-radius: 99px; white-space: nowrap; }
+.rsvp-lbl { font: 800 13px/1 var(--f); letter-spacing: .02em; }
+/* account sync: "which event do we keep?" */
+.sync-pick { display: grid; gap: 10px; margin-top: 12px; }
+.sync-opt { display: grid; gap: 4px; text-align: left; padding: 14px 16px; border: 3px solid var(--ink); border-radius: 16px; background: #fff; color: var(--ink); cursor: pointer; box-shadow: 4px 4px 0 var(--ink); }
+.sync-opt:hover { background: var(--gold); }
+.sync-opt span { font: 800 13px/1 var(--f); color: var(--ink-3); }
+.sync-opt b { font: 800 18px/1.2 var(--f2); }
+.sync-opt small { font: 600 13px/1.3 var(--f); color: var(--ink-3); }
 .rsvp-n { position: absolute; top: -6px; right: -6px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 99px; background: var(--leaf); color: #fff; border: 2px solid var(--ink); font: 800 11px/16px var(--f); text-align: center; }
 .rsvp-share { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 8px; }
 .rsvp-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }

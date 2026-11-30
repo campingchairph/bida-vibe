@@ -219,6 +219,20 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // ---------- Account sync ----------
+    // One private record per Google account: the event, plan, card text and RSVP link, so every device
+    // signed in to that account shows the same event. Only that account can read or write it.
+    match /bv_sync/{uid} {
+      allow read, delete: if isGoogle() && request.auth.uid == uid;
+      allow create, update: if isGoogle() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['v', 'at', 'dev', 'data', 'upd'])
+        && request.resource.data.v is int
+        && request.resource.data.at is int
+        && request.resource.data.dev is string && request.resource.data.dev.size() <= 40
+        && request.resource.data.data is map
+        && request.resource.data.upd == request.time;
+    }
+
     // ---------- RSVP ----------
     // One link per event. Guests (no sign-in) can read the event details while it's open and ADD one reply.
     // Only the host can read the replies (names, coming or not, how many) or delete them.

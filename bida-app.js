@@ -82,10 +82,12 @@ function defaultState() {
     view: 'host',     // 'host' = everything · 'tv' = the audience screen (Games + Videoke only)
     remote: null,     // host remote link: { id, owner, exp }
     quiz: null,       // running quiz/buzzer game: { id, owner, exp }
-    rsvp: null        // guest RSVP link: { id, owner, exp }
+    rsvp: null,       // guest RSVP link: { id, owner, exp }
+    syncMeta: { uid: '', editAt: 0, cloudAt: 0, hash: '' }   // account sync: who, last edit here, last cloud copy seen
   };
 }
 function saveState() {
+  try { syncNoteEdit(); } catch (e) { }  // event/plan/card/RSVP changed? remember when, and send it to the account
   try { localStorage.setItem(STORE_KEY, JSON.stringify(BIDA)); } catch (e) { /* storage full or blocked */ }
   try { rmtPublish(); } catch (e) { }   // keep the host's phone remote in sync
 }
@@ -155,6 +157,10 @@ function loadState() {
   BIDA.view = BIDA.view === 'tv' ? 'tv' : 'host';
   const r = BIDA.remote;
   BIDA.remote = r && /^[A-Za-z0-9]{24}$/.test(r.id) && typeof r.owner === 'string' && r.exp > Date.now() ? { id: r.id, owner: r.owner.slice(0, 128), exp: +r.exp, pin: /^\d{6}$/.test(r.pin || '') ? r.pin : '' } : null;
+  const sm = BIDA.syncMeta && typeof BIDA.syncMeta === 'object' ? BIDA.syncMeta : {};
+  BIDA.syncMeta = { uid: typeof sm.uid === 'string' ? sm.uid.slice(0, 128) : '', editAt: +sm.editAt || 0, cloudAt: +sm.cloudAt || 0, hash: typeof sm.hash === 'string' ? sm.hash : '' };
+  // first run with sync: today's data is the starting point, not a new edit
+  if (!BIDA.syncMeta.hash) BIDA.syncMeta.hash = syncHash();
 }
 
 /* ---------- In-app dialogs (never native confirm/prompt: they freeze the page and can pause music) ---------- */
@@ -4848,7 +4854,14 @@ function rmtRun(d) {
     case 'stop': if (CUR_PAD) { try { CUR_PAD.src.stop(); } catch (e) { } } break;
     case 'music':
       if (['play', 'playf', 'plcat', 'plplay', 'add'].includes(v)) { rmtMusic(v, n, String(d.s || '')); break; }
-      if (!M.kind) { toast('Remote: wala pang music na naka-set'); break; }
+      if (!M.kind) {
+        // nothing started on the TV yet: Play starts the playlist (the current song, or the first one this account can play)
+        if (v === 'toggle') {
+          const L = ytLinks(), cur = BIDA.music.ytIdx, i = L[cur] && ytCanUse(cur) ? cur : L.findIndex((l, j) => ytCanUse(j));
+          if (i >= 0) { BIDA.music.src = 'youtube'; playYouTube(i); break; }
+        }
+        toast('Remote: wala pang music na naka-set'); break;
+      }
       if (v === 'toggle') musicToggle();
       else if (v === 'next') musicSkip(1);
       else if (v === 'prev') musicSkip(-1);
@@ -5418,7 +5431,9 @@ function initAuth() {
         if (BIDA.trialVia && BIDA.trialVia.uid !== u.uid) BIDA.trialVia = null;
         await refreshPremium();
         vkState(); vkListen(); rmtListen(); rsvpListen(); quizListen();   // pick up guest songs, remote commands and RSVPs again after a reload
+        syncStart(u);                                                    // same event, plan, card and RSVP on all this account's devices
       } else {
+        syncStop();
         VKR.unsub?.(); VKR.unsub = null; RMT.unsub?.(); RMT.unsub = null;
         AUTH.admin = false;
         BIDA.proKind = ''; BIDA.premiumUntil = 0; BIDA.premiumUid = ''; BIDA.receipt = null; BIDA.trial = null; BIDA.trialVia = null;
@@ -5433,6 +5448,118 @@ function initAuth() {
     });
   } catch (e) { AUTH.ready = true; }
 }
+/* ---------- Account sync: the same event, plan, card and RSVP on every device signed in to one Google account ----------
+   Saved in Firestore bv_sync/{uid} (only that account can read or write it). Each device remembers when it last
+   edited (editAt) and which cloud copy it last had (cloudAt), so it knows who is newer.
+   Safety: the first time a device meets the account, if BOTH have their own event, the host is asked which to keep,
+   and the copy that gets replaced is saved as a backup on that device (bidavibe_backup). Nothing is overwritten silently.
+   The card's own background picture stays on each device (it's never uploaded). */
+const SYNC = { uid: '', unsub: null, timer: 0, applying: false, asking: false };
+function syncData() {
+  return { event: BIDA.event, setupDone: BIDA.setupDone, program: BIDA.program, nextId: BIDA.nextId, card: BIDA.card || null, rsvp: BIDA.rsvp || null, quizQs: BIDA.quizQs || [] };
+}
+// the same data always gives the same text (object keys sorted), so two copies can be compared
+function stableStr(v) {
+  if (Array.isArray(v)) return '[' + v.map(stableStr).join(',') + ']';
+  if (v && typeof v === 'object') return '{' + Object.keys(v).filter(k => v[k] !== undefined).sort().map(k => JSON.stringify(k) + ':' + stableStr(v[k])).join(',') + '}';
+  return JSON.stringify(v === undefined ? null : v);
+}
+function syncHash() { return stableStr(syncData()); }
+// does this device hold an event worth keeping?
+function syncHasOwn() { return !!(BIDA.setupDone || BIDA.rsvp || BIDA.card || BIDA.event.name || BIDA.event.date); }
+function syncDev() {
+  try { let d = localStorage.getItem('bv_sync_dev'); if (!/^[a-f0-9]{16}$/.test(d || '')) { d = rnd().slice(0, 16); localStorage.setItem('bv_sync_dev', d); } return d; } catch (e) { return 'nodevice0000000'; }
+}
+// called from saveState(): a real change to the synced parts = a new edit, sent to the account a moment later
+function syncNoteEdit() {
+  const m = BIDA.syncMeta; if (!m || SYNC.applying) return;
+  const h = syncHash(); if (h === m.hash) return;
+  m.hash = h; m.editAt = Date.now();
+  if (SYNC.uid) { clearTimeout(SYNC.timer); SYNC.timer = setTimeout(syncPush, 2500); }
+}
+async function syncPush() {
+  clearTimeout(SYNC.timer);
+  const uid = SYNC.uid, db = vkFs(); if (!uid || !db || SYNC.asking) return;
+  const m = BIDA.syncMeta, at = m.editAt || Date.now();
+  try {
+    await db.collection('bv_sync').doc(uid).set({ v: 1, at, dev: syncDev(), data: JSON.parse(JSON.stringify(syncData())), upd: firebase.firestore.FieldValue.serverTimestamp() });
+    m.uid = uid; m.cloudAt = at; m.editAt = at;
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(BIDA)); } catch (e) { }
+  } catch (e) { if (/permission/i.test(e.message || '')) console.warn('Sync: publish the new Firestore rules'); }
+}
+// replace this device's event/plan/card/RSVP with the account's copy (after saving a backup)
+function syncApply(c) {
+  const d = c && c.data; if (!d || typeof d !== 'object') return;
+  try { localStorage.setItem('bidavibe_backup', JSON.stringify({ at: Date.now(), data: syncData() })); } catch (e) { }
+  SYNC.applying = true;
+  try {
+    Object.assign(BIDA, { event: d.event || BIDA.event, setupDone: d.setupDone === true, program: Array.isArray(d.program) ? d.program : [], nextId: +d.nextId || 1,
+      card: d.card || null, rsvp: d.rsvp || null, quizQs: Array.isArray(d.quizQs) ? d.quizQs : [] });
+    localStorage.setItem(STORE_KEY, JSON.stringify(BIDA));
+    loadState();                                   // same checks as any saved data (lengths, formats, known ids)
+    BIDA.syncMeta = { uid: SYNC.uid, editAt: +c.at || 0, cloudAt: +c.at || 0, hash: syncHash() };
+    localStorage.setItem(STORE_KEY, JSON.stringify(BIDA));
+  } catch (e) { }
+  SYNC.applying = false;
+  // show it: leave the welcome steps if the account's event is already set up, redraw the open screen, RSVP list
+  const wel = $('#welcome');
+  if (wel && !wel.hidden && BIDA.setupDone) { wel.hidden = true; document.body.classList.remove('in-wel'); enterApp(BIDA.tab); }
+  else if (!$('#app').hidden && RENDER[BIDA.tab]) RENDER[BIDA.tab]();
+  try { renderHead(); rsvpListen(); rsvpBadge(); } catch (e) { }
+}
+function syncSummary(d, at) {
+  const ev = (d && d.event) || {}, type = (BIDA_EVENTS.find(e => e.id === ev.type) || {}).label || 'Event';
+  const n = Array.isArray(d && d.program) ? d.program.length : 0;
+  const when = at ? new Date(at).toLocaleString('en-PH', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '—';
+  return `<b>${esc(ev.name || type)}</b><small>${ev.date ? esc(fmtCardDate(ev.date)) + ' · ' : ''}${n} activities${d && d.rsvp ? ' · may RSVP' : ''}</small><small>Huling binago: ${esc(when)}</small>`;
+}
+function syncAsk(c) {
+  SYNC.asking = true; SYNC.askCloud = c;
+  openSheet(`<div class="sheet-head"><h3>Aling event ang gagamitin?</h3><button class="icon-btn" onclick="syncAskLater()" aria-label="Close">${ic('x')}</button></div>
+    <p>Iba ang event sa device na ito at sa account mo. Piliin kung alin ang gagamitin sa lahat ng device mo.</p>
+    <div class="sync-pick">
+      <button class="sync-opt" onclick="syncChoose('here')"><span>📱 Nasa device na ito</span>${syncSummary(syncData(), BIDA.syncMeta.editAt)}</button>
+      <button class="sync-opt" onclick="syncChoose('cloud')"><span>☁️ Nasa account mo</span>${syncSummary(c.data, c.at)}</button>
+    </div>
+    <p class="muted" style="font-size:12.5px;margin-top:10px">Kapag pinalitan, may backup pa rin ang luma sa device na ito.</p>`);
+}
+function syncAskLater() { SYNC.asking = false; closeSheet(); toast('Hindi muna naka-sync. Tatanungin ulit sa susunod.'); }
+async function syncChoose(which) {
+  const c = SYNC.askCloud; SYNC.asking = false; closeSheet();
+  if (which === 'cloud' && c) { syncApply(c); toast('Gamit na ang event mula sa account mo'); }
+  else { if (!BIDA.syncMeta.editAt) BIDA.syncMeta.editAt = Date.now(); await syncPush(); toast('Naka-sync na ang event mo'); }
+  syncListen();
+}
+function syncListen() {
+  SYNC.unsub?.(); SYNC.unsub = null;
+  const db = vkFs(); if (!SYNC.uid || !db) return;
+  SYNC.unsub = db.collection('bv_sync').doc(SYNC.uid).onSnapshot(s => {
+    if (!s.exists || SYNC.asking || s.metadata.hasPendingWrites) return;
+    const c = s.data() || {}, m = BIDA.syncMeta;
+    if (c.dev === syncDev() || !(+c.at > m.cloudAt)) return;           // my own copy, or nothing newer
+    if (m.editAt > m.cloudAt && m.editAt >= +c.at) { syncPush(); return; }   // I changed it later than that: mine wins
+    syncApply(c);
+  }, () => { });
+}
+async function syncStart(u) {
+  syncStop();
+  const db = vkFs(); if (!u || u.isAnonymous || !db) return;
+  SYNC.uid = u.uid;
+  let snap; try { snap = await db.collection('bv_sync').doc(u.uid).get(); } catch (e) { SYNC.uid = ''; return; }   // (rules not published yet)
+  if (SYNC.uid !== u.uid) return;
+  const m = BIDA.syncMeta;
+  if (!snap.exists) { if (syncHasOwn()) { if (!m.editAt) m.editAt = Date.now(); await syncPush(); } else m.uid = u.uid; syncListen(); return; }
+  const c = snap.data() || {};
+  if (stableStr(c.data) === syncHash()) { m.uid = u.uid; m.cloudAt = +c.at || 0; m.editAt = Math.max(m.editAt, m.cloudAt); syncListen(); return; }
+  if (!syncHasOwn()) { syncApply(c); syncListen(); return; }
+  if (m.uid === u.uid) {                                            // this device has synced with this account before
+    const mine = m.editAt > m.cloudAt, theirs = +c.at > m.cloudAt;
+    if (mine && !theirs) { await syncPush(); syncListen(); return; }
+    if (theirs && !mine) { syncApply(c); syncListen(); return; }
+  }
+  syncAsk(c);                                                       // both have their own event: the host decides
+}
+function syncStop() { clearTimeout(SYNC.timer); SYNC.unsub?.(); SYNC.unsub = null; SYNC.uid = ''; SYNC.asking = false; }
 async function sha256Hex(text) {
   const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
   return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
@@ -5841,7 +5968,7 @@ Object.assign(window, { toggleView, setView, tvShow, henyoSetup, henyoCat, henyo
   moveSeg, resetProgram, editSeg, saveSeg, deleteSeg, pickKind, pickMin, toggleDone,
   setCard, resetCard, downloadCard, shareCard,
   openReceipt, copyRefLink, quizSetup, quizStart, quizShow, quizRound, quizLock, quizMark, quizEnd, quizSpot, quizPt, quizRight, quizSteal, quizReveal, qzPick, qzSwap, qzStep, qzNames,qzQSet, qzQOpt, qzQType, qzQAdd, qzQDel, QZ, rsvpSheet, rsvpStart, rsvpShare, rsvpCopy, rsvpDel, rsvpToRaffle, rsvpStop, rafflePicked, raffleClearPicked, quickAddGame, cardThemeSheet, cardPickTheme, trialStart, welPickDate, welOpt, fitToEnd, tvGuideGo, tvGuideRemote, shareTrialLink, openReferrals, revokeTrial, actRaffle, rmtKick, welType, welSet, welGo, welDone, cleanNames, vkPlayBtn, vkReserve, vkPickAv, vkPickCam, vkReserveGo, vkQMove, vkQDel, vkScoreToggle, braveCopy, vkFind, vkStart, vkClose, vkNext, vkFullscreen, vkAddMine,
-  vkAdminAdd, vkAdminImport, vkAdminEdit, vkAdminDelete, vkAdminFind, vkAdminPage, vkAdminDup, vkSetLetter, vkSetArtist, vkMode, vkDelMine, admSel, admSelPage, admSelClear, admDelSel, admByArtist, admArtistList, admArtTick, admArtAll, admDelArtists, vkClearFilter, vkPickArtist, vkArtistList, vkSetArtistIdx, vkMakeRoom, vkShareRoom, vkCloseRoom, vkShowQR, vkDownloadQR,
+  vkAdminAdd, vkAdminImport, vkAdminEdit, vkAdminDelete, vkAdminFind, vkAdminPage, vkAdminDup, vkSetLetter, vkSetArtist, vkMode, vkDelMine, admSel, admSelPage, admSelClear, admDelSel, admByArtist, admArtistList, admArtTick, admArtAll, admDelArtists, syncChoose, syncAskLater, vkClearFilter, vkPickArtist, vkArtistList, vkSetArtistIdx, vkMakeRoom, vkShareRoom, vkCloseRoom, vkShowQR, vkDownloadQR,
   setGameFilter, openGame, playSteps, checkMat, addGameToProgram,
   playSound, uploadSounds, delSound, addSoundClick, micRetryNow, adminTier, adminUpload, adminPatch, adminRename, adminDelete, ghSaveToken, ghChangeToken, ghUpload, ghRename, ghMove, ghDelete, GH_retry,
   addYouTube, playYouTube, delYouTube, togglePlaylist, loadLocal, playLocal, playMusicFile, delMusicFile, mlAdd, mlFind, mlPage, mlAdminImport, mlAdminDelete, mlAdminFind, mlAdminAdd, mlSetCatSel, mlCatDone, ML_PICK, mlSetCat, plSetCat, plPlay, mlAdminDedupe, vkAdminDedupe, spPlay, spLogin, musicToggle, musicSkip, setMaster, setDuck, fadeTo, fadeToggle, duckDown, duckUp,
