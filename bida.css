@@ -868,6 +868,17 @@ body.mtv::before { content: ""; position: fixed; inset: 0; z-index: 54; backgrou
 body.mtv .tvh { z-index: 56; background: transparent; pointer-events: none; }                      /* flags stay on top of the video */
 body.mtv .tvh-cv, body.mtv .tvh-mid { visibility: hidden; }
 body.mtv .tvh-exit { pointer-events: auto; }
+/* over the music video: the event title (top, over the flags) and a QR to request the next song (bottom right) */
+.tvh-mtitle, .tvh-mqr { display: none !important; }
+body.mtv .tvh-mtitle { display: block !important; animation: tvhIn .6s var(--ease-out) both; }
+body.mtv .tvh-mtitle small[hidden] { display: none; }
+body.mtv .tvh-mqr:not([hidden]) { display: block !important; position: absolute; right: 2.5vw; bottom: calc(var(--flags-h, 80px) * .55 + 1vh); z-index: 5;
+  width: min(clamp(120px, 17vmin, 210px), 26vh); padding: clamp(7px, 1vmin, 12px); background: #fff; color: var(--ink); text-align: center;
+  border: 4px solid var(--ink); border-radius: 18px; box-shadow: 6px 6px 0 rgba(0,0,0,.45); animation: tvhIn .6s .15s var(--ease-out) both; }
+.tvh-mqr canvas { display: block; width: 100%; height: auto; image-rendering: pixelated; }
+.tvh-mqr b { display: block; margin-top: 6px; font: 800 clamp(14px, 2.3vmin, 24px)/1.05 var(--f2); color: var(--leaf); }
+.tvh-mqr small { display: block; margin-top: 2px; font: 800 clamp(10px, 1.5vmin, 15px)/1.2 var(--f); }
+@media (max-height: 500px) { body.mtv .tvh-mqr small { display: none; } }
 body.mtv #yt-dock { visibility: visible; position: fixed; z-index: 1; left: 50%; transform: translateX(-50%); top: calc(var(--tvh-flags, 92px) * .45);
   height: calc(100vh - var(--tvh-flags, 92px) * .87); aspect-ratio: 16 / 9; max-width: 98vw; border-radius: 6px; }
 .mtv-now { display: none; }

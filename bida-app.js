@@ -564,6 +564,8 @@ function tvhEl() {
     <svg class="vk-flags vk-flags--top tvh-flags" aria-hidden="true"></svg><svg class="vk-flags vk-flags--bot tvh-flags" aria-hidden="true"></svg>
     <div class="tvh-mid"><h1 class="tvh-name"></h1><p class="tvh-sub"></p>
       <div class="tvh-qr" hidden><div class="tvh-qr-c"></div><b>Grab the mic!</b><small>Scan and pick your song</small></div></div>
+    <div class="vk-title tvh-mtitle"><b></b><small hidden></small></div>
+    <div class="tvh-mqr" hidden><div class="tvh-mqr-c"></div><b>Pick the next jam!</b><small>Scan to request a song</small></div>
     <button class="btn btn--ghost btn--sm tvh-exit" onclick="setView('host')">${ic('people')}Host view</button>`;
   document.body.appendChild(el);
   return el;
@@ -589,6 +591,10 @@ function tvhRenderText() {
   const name = c.title || BIDA.event.name || eventType().label, nm = $('.tvh-name', el);
   if (nm.textContent !== name) nm.textContent = name;
   const sub = $('.tvh-sub', el); if (sub.textContent !== (c.sub || '')) sub.textContent = c.sub || ''; sub.hidden = !c.sub;
+  // title box over the music video (same look as the videoke screen)
+  const mt = $('.tvh-mtitle b', el), ms = $('.tvh-mtitle small', el);
+  if (mt.textContent !== name) mt.textContent = name;
+  if (ms.textContent !== (c.sub || '')) ms.textContent = c.sub || ''; ms.hidden = !c.sub;
 }
 function tvhSize() {
   const el = $('#tv-home'); if (!el || el.hidden) return;
@@ -600,11 +606,16 @@ function tvhSize() {
   el.style.setProperty('--flags-h', topH + 'px'); document.body.style.setProperty('--tvh-flags', topH + 'px');
 }
 async function tvhQR() {
-  const box = $('#tv-home .tvh-qr'); if (!box) return;
-  if (!vkRoomValid()) { box.hidden = true; TVH.qrUrl = ''; if (AUTH.user && BIDA.premium) vkMakeRoom(true); return; }
-  const url = vkRoomUrl(BIDA.vk.room.id);
-  if (url === TVH.qrUrl && !box.hidden) return;
-  try { const cv = await qrCanvas(url, 360); const c = $('.tvh-qr-c', box); c.innerHTML = ''; c.appendChild(cv); TVH.qrUrl = url; box.hidden = false; } catch (e) { box.hidden = true; }
+  const box = $('#tv-home .tvh-qr'), mbox = $('#tv-home .tvh-mqr'); if (!box) return;
+  if (!vkRoomValid()) { box.hidden = mbox.hidden = true; TVH.qrUrl = TVH.mqrUrl = ''; if (AUTH.user && BIDA.premium) vkMakeRoom(true); return; }
+  // the same guest link opens in music mode (&m=1) for the QR on the music video
+  const url = vkRoomUrl(BIDA.vk.room.id), murl = url + '&m=1';
+  if (url !== TVH.qrUrl || box.hidden) {
+    try { const cv = await qrCanvas(url, 360); const c = $('.tvh-qr-c', box); c.innerHTML = ''; c.appendChild(cv); TVH.qrUrl = url; box.hidden = false; } catch (e) { box.hidden = true; }
+  }
+  if (murl !== TVH.mqrUrl || mbox.hidden) {
+    try { const cv = await qrCanvas(murl, 360); const c = $('.tvh-mqr-c', mbox); c.innerHTML = ''; c.appendChild(cv); TVH.mqrUrl = murl; mbox.hidden = false; } catch (e) { mbox.hidden = true; }
+  }
 }
 // ~30 frames a second; stops drawing while a game, the videoke or the music video covers it
 function tvhFrame(now) {
@@ -2383,7 +2394,7 @@ function ytLoadCur() {
 async function playYouTube(i) {
   const l = ytLinks()[i]; if (!l) return;
   if (!ytCanUse(i)) { openPremium('Music library'); return; }
-  BIDA.music.ytIdx = i; saveState();
+  BIDA.music.ytIdx = i; if (l.req) delete l.req; saveState();       // a guest request that's playing is no longer "waiting"
   stopOtherSources('youtube');
   M.kind = 'youtube'; M.faded = false; M.title = ytLabel(l, i); M.ytCur = { l, i };
   updateBar('YouTube'); renderPlaylist();
@@ -2975,7 +2986,29 @@ async function mlLoad() {
   ML.loaded = true;
 }
 const mlInList = y => ytLinks().findIndex(l => l.v === y && !l.list);
-function mlAdd(c) {
+// A guest's music request (QR on the music video screen): it plays next, after earlier guest requests,
+// and only songs that are really in our music library are accepted.
+async function mlGuestRequest(d) {
+  if (!ML.loaded) await mlLoad();
+  const song = ML.lib.find(x => x.c === d.c && x.y === d.y); if (!song) return;
+  if (!BIDA.premium && !mlFree(song.y)) return;
+  const who = String(d.name || 'Bisita').replace(/\s+/g, ' ').trim().slice(0, 24) || 'Bisita';
+  const L = ytLinks(), have = mlInList(song.y), cur = BIDA.music.ytIdx;
+  if (have >= 0 && have === cur && M.kind === 'youtube') { toast(`${who}: ${song.t} (tumutugtog na)`); return; }
+  let item;
+  if (have >= 0) {                                                                    // already saved: move it up, no copy
+    item = L.splice(have, 1)[0];
+    if (have < cur) BIDA.music.ytIdx--;                                               // removing above the current song shifts it
+  } else item = { v: song.y, list: '', g: song.g || '', title: (song.a ? song.a + ' – ' : '') + song.t, thumb: `https://i.ytimg.com/vi/${song.y}/mqdefault.jpg` };
+  item.req = who;
+  let at = Math.min(L.length, (BIDA.music.ytIdx | 0) + 1);
+  while (at < L.length && L[at].req) at++;                                            // behind earlier guest requests
+  L.splice(at, 0, item);
+  saveState(); renderPlaylist(); if (BIDA.tab === 'music' && !$('#app').hidden) renderMusic();
+  toast(`${who} nag-request: ${song.t}`);
+  if (!vkSinging() && !(M.kind === 'youtube' && (M.playing || M.wantPlay))) { BIDA.music.src = 'youtube'; playYouTube(at); }
+  rmtPublish();
+}function mlAdd(c) {
   const s = ML.lib.find(x => x.c === c); if (!s) return;
   const i = mlInList(s.y); if (i >= 0) { playYouTube(i); return; }          // already in the playlist: just play it
   if (!BIDA.premium && !mlFree(s.y)) { openPremium('Music library'); return; }        // only the free songs without Premium
@@ -3806,8 +3839,10 @@ async function vkListen() {
     snap.docChanges().forEach(ch => {
       if (ch.type !== 'added' || VKR.seen.has(ch.doc.id)) return;
       VKR.seen.add(ch.doc.id);
-      const d = ch.doc.data(), s = VK.lib.find(x => x.c === d.c && x.y === d.y);
+      const d = ch.doc.data();
       ch.doc.ref.delete().catch(() => { });
+      if (d.k === 'music') { mlGuestRequest(d); return; }                 // a song for the party music, not videoke
+      const s = VK.lib.find(x => x.c === d.c && x.y === d.y);
       if (!s) return;                                                      // not from our library: ignored
       const singer = String(d.name || 'Bisita').slice(0, 24), av = VK_AVATARS.some(a => a.id === d.av) ? d.av : vkAvatarFor(singer);
       vkState().queue.push({ id: ch.doc.id.slice(0, 9), c: s.c, singer, av, ph: vkPhotoOk(d.ph) ? d.ph : '', mo: vkMouthOk(d.mo) ? d.mo : '', src: 'guest' });

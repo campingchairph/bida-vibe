@@ -70,7 +70,9 @@ service cloud.firestore {
         function rm() { return get(/databases/$(database)/documents/vk_rooms/$(room)).data; }
         allow create: if rm().open == true
           && rm().expires > request.time
-          && request.resource.data.keys().hasOnly(['name', 'av', 'c', 't', 'a', 'y', 'ph', 'mo', 'at'])
+          && request.resource.data.keys().hasOnly(['name', 'av', 'c', 't', 'a', 'y', 'ph', 'mo', 'at', 'k'])
+          // k = 'music': a song request for the party music queue (no k = a videoke reservation)
+          && (!('k' in request.resource.data) || request.resource.data.k == 'music')
           && okPhoto(request.resource.data) && okMouth(request.resource.data)
           && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 24
           && request.resource.data.av is string && request.resource.data.av.matches('^[a-z]{2,10}$')

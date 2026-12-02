@@ -15,7 +15,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="bida.css?v=20261202a">
+<link rel="stylesheet" href="bida.css?v=20261202b">
 <style>
   body { background: var(--cream); min-height: 100vh; }
   .sg { max-width: 640px; margin: 0 auto; padding: 14px 12px 50px; }
@@ -69,6 +69,8 @@
   .sg-credit { display: block; margin: 18px auto 0; width: fit-content; max-width: 100%; text-align: center; padding: 10px 16px; border: 2px solid var(--ink); border-radius: 99px; background: var(--gold); color: var(--ink); font: 700 13px/1.3 var(--f); text-decoration: none; }
   .sg-foot { text-align: center; margin-top: 20px; font: 700 12px/1.4 var(--f); color: var(--ink-3); }
   .sg-foot a, .sg-privacy a { color: inherit; font-weight: 800; }
+  .sg-top--music { background: var(--leaf); }
+  .sg-note { flex: none; width: 32px; height: 32px; display: grid; place-items: center; border-radius: 50%; background: var(--leaf); color: #fff; font: 800 18px/1 var(--f2); }
   .sg-privacy { margin-top: 8px; font: 700 12px/1.4 var(--f); color: rgba(255,246,229,.85); }
 </style>
 </head>
@@ -79,7 +81,7 @@
 <!-- Pinned versions with SRI: the browser refuses these files if they were ever altered -->
 <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js" integrity="sha384-yuGdyIzzYtOBlBG6JOWn+Ey9kpq7HocusNuxEGyyohr1eEyXpeEyehIIXC/hznw4" crossorigin="anonymous"></script>
 <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore-compat.js" integrity="sha384-nwX2Qpkhc2sv6L0ZPkLefLGguao67toSowvePuQvGF6cG+8MUphGI2uI94Ls3JF7" crossorigin="anonymous"></script>
-<script src="vk-avatars.js?v=20261202a"></script>
+<script src="vk-avatars.js?v=20261202b"></script>
 <script>
 /* Bida-Vibe guest page: a family member opens the host's link, sets a name and a selfie/avatar,
    and adds songs. They can't see or change anything else in the host's app — the Firestore rules
@@ -95,10 +97,18 @@
   let toastT; const toast = m => { const t = $('#toast'); t.textContent = m; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2600); };
   const store = { get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { } } };
 
-  const room = new URLSearchParams(location.search).get('r') || '';
+  const qs = new URLSearchParams(location.search), room = qs.get('r') || '';
+  // ?m=1 : music mode. Guests request songs for the party music (no selfie; the name is enough).
+  const MUSIC = qs.get('m') === '1';
+  const L = MUSIC
+    ? { kind: 'Music', pick: 'Request a song', add: 'I-queue', done: '✓ Na-request', mine: 'Na-request ko', none: 'Wala ka pang request. Pili ka sa baba!', needName: 'Type muna ang name mo, tapos pili ng song.',
+        sent: t => `Sent na: ${t}! Papasok sa music queue.`, max: 'Naka-8 requests ka na. Bigyan mo naman ng chance ang iba!', closed: 'Closed na ang music request link', lib: 'music/library.json', loading: 'Loading ang music…' }
+    : { kind: 'Videoke', pick: 'Pili ng song', add: 'Kanta ko', done: '✓ Naka-pila', mine: 'Kanta ko', none: 'Wala ka pang kanta. Pili ka sa baba!', needName: 'Type muna ang name mo, tapos mag-selfie o pili ng avatar.',
+        sent: t => `Sent na: ${t}! Lalabas sa pila in a few seconds.`, max: 'Naka-8 songs ka na. Bigyan mo naman ng chance ang iba!', closed: 'Closed na ang videoke link', lib: 'karaoke/library.json', loading: 'Loading ang videoke…' };
+  if (MUSIC) { document.title = 'Music · Request a song'; const ld = document.querySelector('#sg p'); if (ld) ld.textContent = L.loading; }
   const PER_PAGE = 50, MAX_PER_GUEST = 8, COOLDOWN = 10000;
   const S = { room: null, lib: [], q: '', by: '', val: '', page: 0, pickOpen: false, lastAdd: 0,
-    me: store.get('bidavibe_guest', null), sent: store.get('bidavibe_guest_sent_' + room, []) };
+    me: store.get('bidavibe_guest', null), sent: store.get('bidavibe_guest_sent_' + (MUSIC ? 'm_' : '') + room, []) };
   if (!S.me || typeof S.me !== 'object') S.me = { name: '', av: '', ph: '' };
   S.me.name = String(S.me.name || '').slice(0, 24);
   if (!VK_AVATARS.some(a => a.id === S.me.av)) S.me.av = '';
@@ -106,7 +116,7 @@
   if (!vkMouthOk(S.me.mo)) S.me.mo = '';
   if (!Array.isArray(S.sent)) S.sent = [];               // [{c, at}] songs this phone sent to this room
   const saveMe = () => store.set('bidavibe_guest', S.me);
-  const ready = () => S.me.name.trim() && (S.me.av || S.me.ph);
+  const ready = () => S.me.name.trim() && (MUSIC || S.me.av || S.me.ph);
 
   function closed(msg) {
     $('#sg').innerHTML = `<div class="card sg-closed">${vkAvatar('dj', 96)}<h2>${esc(msg)}</h2>
@@ -117,16 +127,16 @@
   // Page skeleton once; the parts below refresh on their own so typing is never interrupted
   function render() {
     const r = S.room; if (!r) return;
-    if (!r.open || !(r.expires && r.expires.toMillis() > Date.now())) { closed('Closed na ang videoke link'); return; }
+    if (!r.open || !(r.expires && r.expires.toMillis() > Date.now())) { closed(L.closed); return; }
     if (!$('#sg-skel')) {
       $('#sg').innerHTML = `<div id="sg-skel">
-        <section class="sg-top"><small class="k">Videoke</small><h1 id="sg-title"></h1>
+        <section class="sg-top${MUSIC ? ' sg-top--music' : ''}"><small class="k">${L.kind}</small><h1 id="sg-title"></h1>
           <div class="sg-me"><button class="face" id="sg-face" aria-label="Palitan ang picture o avatar"></button>
             <div class="nm"><small>Name mo</small><input id="sg-name" maxlength="24" placeholder="Type ang name mo" autocomplete="nickname"></div></div>
           <div class="sg-avs" id="sg-avs" hidden></div>
-          <p class="sg-privacy">Makikita sa TV ang name at picture mo. Nabubura pag sinara ng host ang link. Pwede ring avatar. <a href="legal.html#privacy" target="_blank" rel="noopener">Privacy</a></p></section>
-        <section class="card sg-card"><h3>Kanta ko</h3><div id="sg-mine"></div></section>
-        <section class="card sg-card"><h3>Pili ng song</h3>
+          <p class="sg-privacy">${MUSIC ? 'Makikita ng host ang name mo sa request. ' : ''}${MUSIC ? '' : 'Makikita sa TV ang name at picture mo. '} ${MUSIC ? '' : 'Nabubura pag sinara ng host ang link. Pwede ring avatar. '}<a href="legal.html#privacy" target="_blank" rel="noopener">Privacy</a></p></section>
+        <section class="card sg-card"><h3>${L.mine}</h3><div id="sg-mine"></div></section>
+        <section class="card sg-card"><h3>${L.pick}</h3>
           <div class="sg-find">
             <input class="input" id="sg-q" placeholder="Search song o artist" autocomplete="off">
             <select class="input" id="sg-by" aria-label="Filter"><option value="">All songs</option><option value="letter">By letter</option><option value="artist">By artist</option></select>
@@ -138,7 +148,7 @@
           Songs galing sa YouTube (<a href="https://www.youtube.com/t/terms" target="_blank" rel="noopener noreferrer">YouTube Terms</a>) · <a href="legal.html#terms" target="_blank" rel="noopener">Terms</a> · <a href="legal.html#privacy" target="_blank" rel="noopener">Privacy</a></p></div>`;
       bind();
     }
-    $('#sg-title').textContent = r.title || 'Videoke';
+    $('#sg-title').textContent = r.title || L.kind;
     meHTML(); mine(); results();
   }
   function bind() {
@@ -162,6 +172,7 @@
     filters();
   }
   function meHTML() {
+    if (MUSIC) { $('#sg-face').hidden = true; return; }
     $('#sg-face').innerHTML = S.me.ph || S.me.av ? vkFace(S.me, 52) : '<span style="display:grid;place-items:center;width:52px;height:52px;border-radius:50%;background:#fff;border:2px dashed var(--ink);font-size:22px">📷</span>';
     if (!ready() && !S.pickOpen && !S.me.av && !S.me.ph) { S.pickOpen = true; pickHTML(); }
   }
@@ -173,6 +184,10 @@
   // Songs I sent, matched to the host's queue (it only shows names, songs and pictures)
   function myState() {
     const r = S.room || {}, me = norm(S.me.name), out = [];
+    if (MUSIC) {                                       // music: what this phone sent in the last 2 hours
+      S.sent.filter(x => Date.now() - x.at < 72e5).forEach(x => { const s = S.lib.find(l => l.c === x.c); out.push({ c: x.c, t: s ? s.t : 'Song', status: Date.now() - x.at < 20000 ? 'sending' : 'sent' }); });
+      return out.reverse();
+    }
     const q = r.queue || [];
     if (r.now && norm(r.now.n) === me) out.push({ c: r.now.c, t: r.now.t, status: 'now' });
     q.forEach((it, i) => { if (norm(it.n) === me) out.push({ c: it.c, t: it.t, status: 'q', pos: i + 1 }); });
@@ -182,10 +197,10 @@
   }
   function mine() {
     const list = myState();
-    $('#sg-mine').innerHTML = list.length ? `<ol class="sg-mine">${list.map(m => `<li class="${m.status === 'now' ? 'now' : ''}">${vkFace(S.me, 32)}<div><b>${esc(m.t)}</b>
-      <small>${m.status === 'now' ? 'Ikaw na! Kanta na!' : m.status === 'sending' ? 'Sending sa host…' : 'Nasa pila'}</small></div>
+    $('#sg-mine').innerHTML = list.length ? `<ol class="sg-mine">${list.map(m => `<li class="${m.status === 'now' ? 'now' : ''}">${MUSIC ? '<span class="sg-note" aria-hidden="true">♪</span>' : vkFace(S.me, 32)}<div><b>${esc(m.t)}</b>
+      <small>${m.status === 'now' ? 'Ikaw na! Kanta na!' : m.status === 'sending' ? 'Sending sa host…' : m.status === 'sent' ? 'Nasa music queue' : 'Nasa pila'}</small></div>
       ${m.status === 'q' ? `<span class="sg-pos">#${m.pos} sa pila</span>` : ''}</li>`).join('')}</ol>`
-      : `<p class="muted" style="margin-top:6px">${ready() ? 'Wala ka pang kanta. Pili ka sa baba!' : 'Type muna ang name mo, tapos mag-selfie o pili ng avatar.'}</p>`;
+      : `<p class="muted" style="margin-top:6px">${ready() ? L.none : L.needName}</p>`;
   }
   function filters() {
     const sel = $('#sg-val');
@@ -208,23 +223,25 @@
     const page = list.slice(S.page * PER_PAGE, S.page * PER_PAGE + PER_PAGE), mineC = new Set(myState().map(m => m.c));
     box.innerHTML = list.length ? `<div class="sg-count">${list.length} songs${pages > 1 ? ` · page ${S.page + 1} of ${pages}` : ''}</div>
       <table class="sg-tbl"><tbody>${page.map(s => `<tr><td><b>${esc(s.t)}</b><small>${esc(s.a)}</small></td>
-        <td>${mineC.has(s.c) ? '<button class="sg-add done" disabled>✓ Naka-pila</button>' : `<button class="sg-add" data-c="${s.c}">Kanta ko</button>`}</td></tr>`).join('')}</tbody></table>
+        <td>${mineC.has(s.c) ? `<button class="sg-add done" disabled>${L.done}</button>` : `<button class="sg-add" data-c="${s.c}">${L.add}</button>`}</td></tr>`).join('')}</tbody></table>
       ${pages > 1 ? `<div class="sg-pager"><button class="btn btn--ghost btn--sm" data-pg="-1" ${S.page ? '' : 'disabled'}>‹ Back</button><span>${S.page + 1} / ${pages}</span><button class="btn btn--ghost btn--sm" data-pg="1" ${S.page + 1 < pages ? '' : 'disabled'}>Next ›</button></div>` : ''}`
       : '<p class="muted" style="margin-top:12px">Walang nahanap.</p>';
   }
   async function add(c, btn) {
     const s = S.lib.find(x => x.c === c); if (!s) return;
     if (!S.me.name.trim()) { toast('Type muna ang name mo sa taas'); $('#sg-name').focus(); return; }
-    if (!S.me.av && !S.me.ph) { toast('Mag-selfie o pili ng avatar sa taas'); S.pickOpen = true; pickHTML(); return; }
-    if (S.sent.length >= MAX_PER_GUEST) { toast('Naka-' + MAX_PER_GUEST + ' songs ka na. Bigyan mo naman ng chance ang iba!'); return; }
+    if (!MUSIC && !S.me.av && !S.me.ph) { toast('Mag-selfie o pili ng avatar sa taas'); S.pickOpen = true; pickHTML(); return; }
+    const recent = MUSIC ? S.sent.filter(x => Date.now() - x.at < 72e5) : S.sent;
+    if (recent.length >= MAX_PER_GUEST) { toast(L.max); return; }
     if (Date.now() - S.lastAdd < COOLDOWN) { toast('Teka lang, isa-isa muna.'); return; }
     S.lastAdd = Date.now(); btn.disabled = true; btn.textContent = 'Sandali…';
     try {
       await db.collection('vk_rooms').doc(room).collection('requests').add({
         name: S.me.name.trim(), av: S.me.av || vkAvatarFor(S.me.name), c: s.c, t: s.t, a: s.a, y: s.y,
-        ...(vkPhotoOk(S.me.ph) ? { ph: S.me.ph, ...(vkMouthOk(S.me.mo) ? { mo: S.me.mo } : {}) } : {}), at: firebase.firestore.FieldValue.serverTimestamp() });
-      S.sent.push({ c: s.c, at: Date.now() }); store.set('bidavibe_guest_sent_' + room, S.sent);
-      toast(`Sent na: ${s.t}! Lalabas sa pila in a few seconds.`);
+        ...(MUSIC ? { k: 'music' } : {}),
+        ...(!MUSIC && vkPhotoOk(S.me.ph) ? { ph: S.me.ph, ...(vkMouthOk(S.me.mo) ? { mo: S.me.mo } : {}) } : {}), at: firebase.firestore.FieldValue.serverTimestamp() });
+      S.sent.push({ c: s.c, at: Date.now() }); store.set('bidavibe_guest_sent_' + (MUSIC ? 'm_' : '') + room, S.sent);
+      toast(L.sent(s.t));
     } catch (e) { S.lastAdd = 0; toast('Hindi na-send. Baka sarado na ang link, try ulit.'); }
     mine(); results();
   }
@@ -235,11 +252,11 @@
   }
 
   let db;
-  try { firebase.initializeApp(FIREBASE); db = firebase.firestore(); } catch (e) { closed('Hindi ma-load ang videoke'); return; }
-  fetch('karaoke/library.json?t=' + Math.floor(Date.now() / 6e5), { cache: 'no-cache' }).then(r => r.ok ? r.json() : { songs: [] })
+  try { firebase.initializeApp(FIREBASE); db = firebase.firestore(); } catch (e) { closed('Hindi ma-load ang page'); return; }
+  fetch(L.lib + '?t=' + Math.floor(Date.now() / 6e5), { cache: 'no-cache' }).then(r => r.ok ? r.json() : { songs: [] })
     .then(j => { S.lib = (j.songs || []).map(cleanSong).filter(Boolean).sort((a, b) => norm(a.t).localeCompare(norm(b.t))); if ($('#sg-skel')) { filters(); results(); mine(); } }).catch(() => { });
   db.collection('vk_rooms').doc(room).onSnapshot(d => {
-    if (!d.exists) { closed('Walang ganitong videoke link'); return; }
+    if (!d.exists) { closed('Walang ganitong link'); return; }
     S.room = d.data(); render();
   }, () => closed('Ayaw bumukas ng link, baka closed na'));
   setInterval(() => { if ($('#sg-mine')) { mine(); } }, 15000);   // "sending" turns into "nasa pila" or drops off
