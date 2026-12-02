@@ -3582,8 +3582,7 @@ function vkStageInfo() {
 /* "Susunod na kakanta" — a big, fun intro before each song, then the video starts */
 function vkIntro(it, s, done) {
   const el = $('#vk-intro'), name = it.singer || 'Ikaw na!';
-  const conf = [...Array(36)].map((_, i) => `<i style="--x:${(i * 37) % 100};--d:${(i % 9) * .12}s;--c:${['#E2367A', '#F6B21B', '#0FA3A3', '#E4452B', '#3E9B4F', '#FFF6E5'][i % 6]};--r:${(i * 53) % 360}deg"></i>`).join('');
-  el.innerHTML = `<div class="vki-rays"></div><div class="vki-conf">${conf}</div>
+  el.innerHTML = `<div class="vki-rays"></div>${confHTML()}
     <div class="vki-card">
       <div class="vki-tag">Susunod na kakanta!</div>
       <div class="vki-av">${vkFace({ av: it.av || vkAvatarFor(it.singer), ph: it.ph }, 180)}</div>
@@ -4120,13 +4119,12 @@ function sbWinner() {
   if (sbAllZero()) { toast('Wala pang score. Mag-add muna ng points.'); return; }
   if ($('#sb-stage').hidden) sbShow();
   const t = sbState().teams, max = Math.max(...t.map(x => x.s)), top = t.filter(x => x.s === max);
-  const conf = [...Array(40)].map((_, i) => `<i style="--x:${(i * 37) % 100};--d:${(i % 9) * .12}s;--c:${SB_COLORS[i % 6]};--r:${(i * 53) % 360}deg"></i>`).join('');
   const el = $('#sb-win');
-  el.innerHTML = `<div class="vki-rays"></div><div class="vki-conf">${conf}</div><div class="sb-win-card">
+  el.innerHTML = `<div class="vki-rays"></div>${confHTML()}<div class="sb-win-card">${trophyHTML()}
     <div class="vki-tag">${top.length > 1 ? 'Tabla!' : 'Panalo!'}</div>
     <div class="sb-win-name">${top.map(x => `<span style="color:${x.c}">${esc(x.n)}</span>`).join(' &amp; ')}</div>
     <div class="sb-win-score">${max} points</div><small>Tap para i-close</small></div>`;
-  el.hidden = false; vkSfx('win'); vkPlayPad(/palakpak|applause|clap|ta-?da/i);
+  el.hidden = false; trophyFreeze(el); vkSfx('win'); vkPlayPad(/palakpak|applause|clap|ta-?da/i);
   sbSyncBtns(); rmtPublish();
 }
 function sbFull() { const s = $('#sb-stage'); (s.requestFullscreen ? s.requestFullscreen() : Promise.reject()).catch(() => toast("Walang full screen sa browser na 'to")); }
@@ -4189,13 +4187,35 @@ function tlClose() {
 }
 function tlFull() { const s = $('#tl-stage'); (s.requestFullscreen ? s.requestFullscreen() : Promise.reject()).catch(() => toast("Walang full screen sa browser na 'to")); }
 function tlSettings() { if (TL.kind === 'quiz') { toast('Para magpalit ng laro, Tapusin muna ang game'); return; } if (TL.kind === 'raffle') raffleSetup(); else if (TL.kind === 'dice') diceSetup(); else if (TL.kind === 'color') colorSetup(); else if (TL.kind === 'henyo') henyoSetup(); }
+/* Celebration art: animated SVGs (SMIL, so they play in a plain <img>, no player library).
+   Confetti: three bursts (big one behind the card, one each side). Trophy: on every winner card. */
+const CEL_CONF = 'anim/confetti.svg', CEL_TROPHY = 'anim/trophy.svg';
+function confHTML(fixed) {
+  if (REDUCE_MOTION.matches) return '';                       // "Reduce motion": no flying confetti
+  const im = c => `<img class="${c}" src="${CEL_CONF}" alt="" decoding="async">`;
+  return `<div class="cel-conf${fixed ? ' fix' : ''}" aria-hidden="true">${im('c1')}${im('c2')}${im('c3')}</div>`;
+}
+function trophyHTML(cls) { return `<img class="cel-trophy${cls ? ' ' + cls : ''}" src="${CEL_TROPHY}" alt="" aria-hidden="true" decoding="async">`; }
+// "Reduce motion": an <img> can't be paused, so the trophy is put in the page and held on one frame
+let celTrophyTxt = null;
+function trophyFreeze(root) {
+  if (!REDUCE_MOTION.matches) return;
+  $$('img.cel-trophy', root).forEach(img => {
+    (celTrophyTxt = celTrophyTxt || fetch(CEL_TROPHY).then(r => r.ok ? r.text() : Promise.reject())).then(t => {
+      if (!img.isConnected) return;
+      const box = document.createElement('div'); box.className = img.className; box.setAttribute('aria-hidden', 'true');
+      box.innerHTML = t.replace(/(id="|#)i(\d)/g, '$1cti$2');  // keep its ids apart from the rest of the page
+      img.replaceWith(box);
+      const svg = box.querySelector('svg'); if (svg && svg.pauseAnimations) { svg.setCurrentTime(2); svg.pauseAnimations(); }
+    }).catch(() => { celTrophyTxt = null; });
+  });
+}
 function tlWinner(tag, name, sub, color) {
-  const conf = [...Array(40)].map((_, i) => `<i style="--x:${(i * 37) % 100};--d:${(i % 9) * .12}s;--c:${SB_COLORS[i % 6]};--r:${(i * 53) % 360}deg"></i>`).join('');
   const el = $('#tl-win');
-  el.innerHTML = `<div class="vki-rays"></div><div class="vki-conf">${conf}</div><div class="sb-win-card">
+  el.innerHTML = `<div class="vki-rays"></div>${confHTML()}<div class="sb-win-card">${trophyHTML()}
     <div class="vki-tag">${esc(tag)}</div><div class="sb-win-name" style="${color ? `color:${color}` : 'color:var(--chili)'}">${esc(name)}</div>
     ${sub ? `<div class="sb-win-score">${esc(sub)}</div>` : ''}<small>Tap para i-close</small></div>`;
-  el.hidden = false; vkSfx('go'); vkPlayPad(/palakpak|applause|clap|ta-?da/i);
+  el.hidden = false; trophyFreeze(el); vkSfx('go'); vkPlayPad(/palakpak|applause|clap|ta-?da/i);
   rmtPublish();
 }
 function tlWinClose() { $('#tl-win').hidden = true; if (TL.kind === 'raffle') raffleShow(); rmtPublish(); }
@@ -4633,7 +4653,8 @@ function quizRender() {
     acts = `<button class="btn btn--gold btn--lg" onclick="quizRound()" ${joined.length ? '' : 'disabled'}>${ic('play')}${qzGameQs().length ? 'Unang tanong' : 'Simulan ang round 1'}</button>`;
   } else if (QZ.final) {
     // the scoreboard, big (Menu → Scoreboard, or after the last question)
-    main = `<h2 class="qz-h">🏆 Scoreboard</h2>${qzBoardHTML(false)}`;
+    const lead = (qzRows()[0] || {}).s > 0;                      // someone is ahead: trophy and confetti
+    main = `${lead ? confHTML(true) + trophyHTML('qz-trophy') : ''}<h2 class="qz-h">${lead ? '' : '🏆 '}Scoreboard</h2>${qzBoardHTML(false)}`;
     acts = `<button class="btn btn--gold btn--lg" onclick="QZ.final=false;quizRender()">Bumalik sa laro</button>`;
   } else if (QZ.state === 'ready') {
     // the question stays hidden until the HOST shows it (the side list shows who is ready)
@@ -4694,6 +4715,7 @@ function quizRender() {
   // joining and the ready check: the list of players sits on the side
   const side = (QZ.state === 'join' || QZ.state === 'ready') && !QZ.final ? qzPeopleHTML() : '';
   b.innerHTML = `<div class="qz-wrap">${menu}<div class="qz-row ${side ? 'has-side' : ''}"><div class="qz">${main}</div>${side}</div>${strip}</div><div class="tl-actions">${acts}</div>`;
+  trophyFreeze(b);
   $$('.qz-code').forEach(el => qrCanvas(qzUrl(el.dataset.qr), 520).then(c => { el.innerHTML = ''; el.appendChild(c); }).catch(() => { el.textContent = 'QR'; }));
 }
 function quizUpdate(data) { if (!qzValid()) return Promise.resolve(); return qzDoc().update({ ...data, updated: firebase.firestore.FieldValue.serverTimestamp() }).catch(() => toast('Hindi na-update. Check ang internet.')); }
