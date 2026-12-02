@@ -25,8 +25,13 @@ html, body { background: #FFF6E5; }
   --r-sm: 10px; --r-md: 16px; --r-lg: 22px; --r-xl: 30px;
   --shadow: 4px 4px 0 var(--ink);
   --shadow-sm: 2px 2px 0 var(--ink);
-  --ease-out: cubic-bezier(.22,1,.36,1);
+  /* motion (Emil Kowalski / Apple fluid interfaces): strong ease-out for anything entering or responding,
+     ease-in-out for things moving on screen, the iOS sheet curve for drawers. Never ease-in for UI. */
+  --ease-out: cubic-bezier(.23, 1, .32, 1);
+  --ease-in-out: cubic-bezier(.77, 0, .175, 1);
+  --ease-drawer: cubic-bezier(.32, .72, 0, 1);
   --ease-spring: cubic-bezier(.34,1.56,.64,1);
+  --press: 100ms;
   --tab-h: 68px;
 }
 
@@ -40,6 +45,8 @@ body {
 ::selection { background: var(--gold); color: var(--ink); }
 button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
+/* respond on touch-down: no 300 ms double-tap wait, no grey tap flash */
+button, a, label, summary, [onclick], [role="button"] { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
 :focus-visible { outline: 3px solid var(--turq); outline-offset: 2px; border-radius: 6px; }
 [hidden] { display: none !important; }
 .ic { width: 20px; height: 20px; flex: none; }
@@ -52,18 +59,19 @@ p { margin: 0; }
   min-height: 44px; padding: 10px 20px; border: 2px solid var(--ink); border-radius: 999px;
   background: var(--paper); color: var(--ink); font: 800 15px/1 var(--f); letter-spacing: -.005em;
   overflow: hidden; isolation: isolate; box-shadow: var(--shadow-sm); text-decoration: none;
-  transition: transform .2s var(--ease-out), box-shadow .2s var(--ease-out), color .35s var(--ease-out);
+  transition: transform 160ms var(--ease-out), box-shadow 160ms var(--ease-out), color .3s ease;
   -webkit-tap-highlight-color: transparent; user-select: none;
 }
 .btn::after {
   content: ""; position: absolute; inset: 0; z-index: -1; background: var(--fill, var(--gold));
-  transform: translateX(-101%); transition: transform .4s var(--ease-out);
+  transform: translateX(-101%); transition: transform .3s var(--ease-out);
 }
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
   .btn:hover { transform: translate(-2px,-2px); box-shadow: var(--shadow); }
   .btn:hover::after { transform: translateX(0); }
 }
-.btn:active { transform: translate(2px,2px); box-shadow: none; }
+/* pressed into its shadow the moment the finger lands, springs back on release */
+.btn:active { transform: translate(2px,2px); box-shadow: none; transition-duration: var(--press); }
 .btn--sm { min-height: 38px; padding: 8px 14px; font-size: 13.5px; }
 .btn--lg { min-height: 54px; padding: 14px 26px; font-size: 16.5px; }
 .btn--block { width: 100%; }
@@ -74,14 +82,14 @@ p { margin: 0; }
 .btn--chili   { background: var(--chili); color: #fff; --fill: var(--ink); }
 .btn--leaf    { background: var(--leaf); color: #fff; --fill: var(--ink); }
 .btn--ghost   { background: transparent; box-shadow: none; --fill: var(--gold-soft); }
-.btn--ghost:hover { box-shadow: var(--shadow-sm); }
+@media (hover: hover) and (pointer: fine) { .btn--ghost:hover { box-shadow: var(--shadow-sm); } }
 .btn[disabled] { opacity: .45; pointer-events: none; }
 .icon-btn {
   width: 38px; height: 38px; display: inline-grid; place-items: center; border-radius: 12px;
   border: 2px solid var(--ink); background: var(--paper); color: var(--ink); box-shadow: var(--shadow-sm);
-  transition: transform .15s var(--ease-out), box-shadow .15s;
+  transition: transform 160ms var(--ease-out), box-shadow 160ms var(--ease-out);
 }
-.icon-btn:active { transform: translate(2px,2px); box-shadow: none; }
+.icon-btn:active { transform: translate(2px,2px); box-shadow: none; transition-duration: var(--press); }
 .icon-btn .ic { width: 18px; height: 18px; }
 .icon-btn--plain { border-color: transparent; box-shadow: none; background: transparent; }
 
@@ -210,9 +218,9 @@ textarea.input { min-height: 120px; resize: vertical; line-height: 1.5; font-wei
 @media (min-width: 1100px) { .game-grid { grid-template-columns: repeat(3, 1fr); } }
 .gcard {
   text-align: left; padding: 0; border: 2px solid var(--ink); border-radius: var(--r-lg); background: #fff; overflow: hidden;
-  box-shadow: var(--shadow-sm); transition: transform .2s var(--ease-out), box-shadow .2s; display: flex; flex-direction: column;
+  box-shadow: var(--shadow-sm); transition: transform 180ms var(--ease-out), box-shadow 180ms var(--ease-out); display: flex; flex-direction: column;
 }
-.gcard:hover { transform: translate(-2px,-2px); box-shadow: var(--shadow); }
+@media (hover: hover) and (pointer: fine) { .gcard:hover { transform: translate(-2px,-2px); box-shadow: var(--shadow); } }
 .gcard { position: relative; }
 .gcard-open { all: unset; display: flex; flex-direction: column; cursor: pointer; text-align: left; }
 .gcard-open:focus-visible { outline: 3px solid var(--turq); outline-offset: -3px; }
@@ -458,7 +466,7 @@ body.in-live .pl-panel { bottom: calc(var(--bar-h) + env(safe-area-inset-bottom)
 
 /* "Susunod na kakanta!" intro */
 .vk-intro { position: absolute; inset: 0; z-index: 5; display: grid; place-items: center; overflow: hidden; background: var(--magenta); animation: vkIn .35s var(--ease-out) both; }
-.vk-intro.out { animation: vkOut .45s ease-in both; }
+.vk-intro.out { animation: vkOut .3s var(--ease-out) both; }
 .vki-rays { position: absolute; left: 50%; top: 50%; width: 260vmax; height: 260vmax; margin: -130vmax 0 0 -130vmax;
   background: repeating-conic-gradient(var(--gold) 0deg 9deg, transparent 9deg 22.5deg); opacity: .5; animation: vkSpin 14s linear infinite; }
 .vki-conf i { position: absolute; top: -6%; left: calc(var(--x) * 1%); width: 14px; height: 22px; background: var(--c); border: 2px solid var(--ink);
@@ -481,8 +489,8 @@ body.in-live .pl-panel { bottom: calc(var(--bar-h) + env(safe-area-inset-bottom)
 @keyframes vkOut { to { opacity: 0; transform: scale(1.08); } }
 @keyframes vkSpin { to { transform: rotate(360deg); } }
 @keyframes vkFall { to { transform: translateY(115vh) rotate(calc(var(--r) + 540deg)); } }
-@keyframes vkCardIn { from { opacity: 0; transform: scale(.4) rotate(-8deg); } }
-@keyframes vkDrop { from { opacity: 0; transform: translateY(-120px) scale(.5); } }
+@keyframes vkCardIn { from { opacity: 0; transform: scale(.8) rotate(-6deg); } }
+@keyframes vkDrop { from { opacity: 0; transform: translateY(-120px) scale(.8); } }
 @keyframes vkLetter { from { opacity: 0; transform: translateY(40px) scale(.3) rotate(12deg); } }
 @keyframes vkWiggle { 50% { transform: rotate(3deg) scale(1.05); } }
 @keyframes vkPop { from { transform: scale(1.5); opacity: .4; } }
@@ -557,8 +565,7 @@ body.in-live .pl-panel { bottom: calc(var(--bar-h) + env(safe-area-inset-bottom)
 .adm-t small { font: 600 11.5px/1.2 var(--f); color: var(--ink-3); }
 .adm-ic { flex: none; width: 26px; height: 26px; display: grid; place-items: center; border: 0; background: none; color: var(--ink-3); border-radius: 6px; cursor: pointer; padding: 0; }
 .adm-ic .ic { width: 15px; height: 15px; }
-.adm-ic:hover { background: var(--cream); color: var(--ink); }
-.adm-del:hover { color: var(--chili); }
+@media (hover: hover) and (pointer: fine) { .adm-ic:hover { background: var(--cream); color: var(--ink); } .adm-del:hover { color: var(--chili); } }
 .adm-ic:disabled { opacity: .35; cursor: default; }
 
 /* TV queue: after the two boxes, plain fading text */
@@ -1038,7 +1045,9 @@ body.in-vk .mbar, body.in-vk .pl-fab, body.in-vk .pl-panel { display: none !impo
 .act-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .act { display: flex; align-items: stretch; border: 2px solid var(--ink); border-left: 8px solid var(--k, var(--gold)); border-radius: 14px; background: #fff; overflow: hidden; }
 .act-main { flex: 1; min-width: 0; display: grid; grid-template-columns: 70px minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 12px 10px; border: 0; background: none; text-align: left; min-height: 58px; }
-.act-main:hover { background: var(--cream); }
+@media (hover: hover) and (pointer: fine) { .act-main:hover { background: var(--cream); } }
+.act-main { transition: background-color 150ms ease; }
+.act-main:active { background: var(--cream); transition-duration: 0ms; }
 .act-time { font: 800 13px/1.1 var(--f2); font-variant-numeric: tabular-nums; }
 .act-title { font: 800 16px/1.25 var(--f); overflow-wrap: anywhere; }
 .act-min { font: 800 12px/1 var(--f); color: var(--ink-3); white-space: nowrap; }
@@ -1135,12 +1144,24 @@ body.in-live .mbar { bottom: 0; padding-bottom: env(safe-area-inset-bottom); }
 .live-nav .btn { min-height: 50px; white-space: nowrap; padding-left: 14px; padding-right: 14px; }
 
 /* ---------- Sheet ---------- */
-.sheet-wrap { position: fixed; inset: 0; z-index: 60; background: rgba(30,26,22,.55); display: flex; align-items: flex-end; justify-content: center; }
+/* Sheet: rises from the bottom edge on the iOS drawer curve and leaves the same way it came.
+   The grip and title bar can be dragged down to dismiss (follows the finger 1:1, flick to close). */
+.sheet-wrap { position: fixed; inset: 0; z-index: 60; background: rgba(30,26,22,.55); display: flex; align-items: flex-end; justify-content: center;
+  animation: scrimIn .3s ease both; }
 .sheet {
-  width: 100%; max-width: 720px; max-height: 92dvh; overflow-y: auto; background: var(--cream); border: 2px solid var(--ink); border-bottom: 0;
-  border-radius: var(--r-xl) var(--r-xl) 0 0; padding: 0 18px calc(24px + env(safe-area-inset-bottom)); animation: sheetUp .38s cubic-bezier(.32,.72,0,1) both;
+  width: 100%; max-width: 720px; max-height: 92dvh; overflow-y: auto; overscroll-behavior: contain; background: var(--cream); border: 2px solid var(--ink); border-bottom: 0;
+  border-radius: var(--r-xl) var(--r-xl) 0 0; padding: 0 18px calc(24px + env(safe-area-inset-bottom)); animation: sheetUp .45s var(--ease-drawer) both;
 }
-@keyframes sheetUp { from { transform: translateY(40px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes sheetUp { from { transform: translateY(100%); } }
+@keyframes scrimIn { from { background-color: rgba(30,26,22,0); } }
+/* the copy left behind while a closed sheet slides away (the real one is already gone, so nothing waits on it) */
+.sheet-ghost { pointer-events: none; animation: scrimOut .24s ease both; }
+.sheet-ghost .sheet { animation: sheetDown .24s var(--ease-out) both; }
+@keyframes sheetDown { from { transform: translateY(var(--from-y, 0px)); } to { transform: translateY(100%); } }
+@keyframes scrimOut { to { background-color: rgba(30,26,22,0); } }
+.sheet-grip, .sheet-head { touch-action: none; cursor: grab; }
+.sheet.dragging { animation: none; cursor: grabbing; user-select: none; }
+.sheet-head :is(button, input, a, label) { cursor: pointer; }
 .sheet-head { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 16px 0 12px; background: var(--cream); }
 .sheet-head h3 { font-size: 26px; letter-spacing: -.03em; }
 .sheet-grip { width: 48px; height: 5px; border-radius: 999px; background: var(--ink); opacity: .25; margin: 10px auto 0; }
@@ -1150,9 +1171,10 @@ body.in-live .mbar { bottom: 0; padding-bottom: env(safe-area-inset-bottom); }
 .toast {
   position: fixed; left: 50%; bottom: calc(var(--tab-h) + var(--bar-h) + 24px); z-index: 70; transform: translate(-50%, 20px); opacity: 0;
   background: var(--ink); color: var(--cream); padding: 12px 18px; border-radius: 999px; font-weight: 800; font-size: 14px; border: 2px solid var(--cream);
-  pointer-events: none; transition: opacity .25s, transform .3s var(--ease-out); max-width: calc(100vw - 32px); text-align: center;
+  pointer-events: none; max-width: calc(100vw - 32px); text-align: center;
+  transform: translate(-50%, 14px) scale(.96); transition: opacity .2s ease, transform .2s var(--ease-out);     /* leaves faster than it arrives */
 }
-.toast.show { opacity: 1; transform: translate(-50%, 0); }
+.toast.show { opacity: 1; transform: translate(-50%, 0) scale(1); transition-duration: .4s; }
 
 /* Premium sheet */
 .pro-hero { background: var(--gold); border: 2px solid var(--ink); border-radius: var(--r-lg); padding: 18px; box-shadow: var(--shadow); }
@@ -1198,7 +1220,7 @@ body.in-live .mbar { bottom: 0; padding-bottom: env(safe-area-inset-bottom); }
 .wel-prev small { display: block; font: 700 13px/1.3 var(--f); color: var(--ink-2); }
 .wel-err { color: #B3261E; font-weight: 800; min-height: 1.2em; margin: -6px 0; text-align: center; }
 .wel-pop { font-size: 54px; text-align: center; animation: wel-pop .5s cubic-bezier(.3, 1.6, .5, 1); }
-@keyframes wel-pop { from { transform: scale(.3) rotate(-20deg); opacity: 0; } }
+@keyframes wel-pop { from { transform: scale(.6) rotate(-14deg); opacity: 0; } }
 .wel-plan { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 6px; }
 .wel-plan li { display: flex; gap: 12px; padding: 10px 12px; border: 2px solid var(--ink); border-radius: var(--r-sm); background: #fff; font-weight: 800; }
 .wel-plan li span { min-width: 72px; color: var(--ink-2); font-weight: 700; }
@@ -1362,8 +1384,8 @@ body.in-live .mbar { bottom: 0; padding-bottom: env(safe-area-inset-bottom); }
   font: 800 25px/1 var(--f2); letter-spacing: .02em; transition: transform .12s var(--ease-out), box-shadow .12s; }
 .jbx-play svg { width: 24px; height: 24px; flex: none; }
 .jbx-play.is-ready { background: var(--chili); color: #fff; }
-.jbx-play:hover { transform: translate(-1px, -1px); box-shadow: 5px 5px 0 var(--ink); }
-.jbx-play:active { transform: translate(3px, 3px); box-shadow: 1px 1px 0 var(--ink); }
+@media (hover: hover) and (pointer: fine) { .jbx-play:hover { transform: translate(-1px, -1px); box-shadow: 5px 5px 0 var(--ink); } }
+.jbx-play:active { transform: translate(3px, 3px); box-shadow: 1px 1px 0 var(--ink); transition-duration: var(--press); }
 .jbx-play:focus-visible { outline: 4px solid var(--turq); outline-offset: 4px; }
 .jbx-sub { font: 700 13.5px/1.35 var(--f); color: var(--ink-2); max-width: 32ch; }
 .jbx-score { font-size: 13px; }
@@ -1391,7 +1413,8 @@ body.in-live .mbar { bottom: 0; padding-bottom: env(safe-area-inset-bottom); }
 .mu-q li { display: flex; align-items: center; gap: 4px; border-bottom: 1px solid #0001; }
 .mu-q li:last-child { border-bottom: 0; }
 .mu-row { all: unset; flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 8px 4px; cursor: pointer; border-radius: 8px; }
-.mu-row:hover { background: var(--cream); }
+@media (hover: hover) and (pointer: fine) { .mu-row:hover { background: var(--cream); } }
+.mu-row:active { background: var(--cream); }
 .mu-row:focus-visible { outline: 3px solid var(--turq); }
 .mu-n { flex: none; width: 26px; text-align: center; font: 800 13px/1 var(--f); color: var(--ink-3); display: grid; place-items: center; }
 .mu-n .ic { width: 16px; height: 16px; }
@@ -1419,7 +1442,9 @@ body.in-live .mbar { bottom: 0; padding-bottom: env(safe-area-inset-bottom); }
 /* account sync: "which event do we keep?" */
 .sync-pick { display: grid; gap: 10px; margin-top: 12px; }
 .sync-opt { display: grid; gap: 4px; text-align: left; padding: 14px 16px; border: 3px solid var(--ink); border-radius: 16px; background: #fff; color: var(--ink); cursor: pointer; box-shadow: 4px 4px 0 var(--ink); }
-.sync-opt:hover { background: var(--gold); }
+@media (hover: hover) and (pointer: fine) { .sync-opt:hover { background: var(--gold); } }
+.sync-opt { transition: transform 160ms var(--ease-out), box-shadow 160ms var(--ease-out), background-color 150ms ease; }
+.sync-opt:active { background: var(--gold); transform: translate(2px, 2px); box-shadow: 2px 2px 0 var(--ink); transition-duration: var(--press); }
 .sync-opt span { font: 800 13px/1 var(--f); color: var(--ink-3); }
 .sync-opt b { font: 800 18px/1.2 var(--f2); }
 .sync-opt small { font: 600 13px/1.3 var(--f); color: var(--ink-3); }
@@ -1502,7 +1527,8 @@ body.in-live .mbar { bottom: 0; padding-bottom: env(safe-area-inset-bottom); }
 .qz-menu[open] summary { background: #fff; color: var(--ink); }
 .qz-menu > div { position: absolute; right: 0; top: calc(100% + 6px); min-width: 200px; display: flex; flex-direction: column; padding: 6px; border-radius: 14px; background: #fff; box-shadow: var(--shadow-md, 0 8px 24px #0004); }
 .qz-menu > div button { text-align: left; padding: 10px 12px; border: 0; border-radius: 10px; background: transparent; color: var(--ink); font: 700 15px/1.2 var(--f); cursor: pointer; }
-.qz-menu > div button:hover { background: #0000000d; }
+@media (hover: hover) and (pointer: fine) { .qz-menu > div button:hover { background: #0000000d; } }
+.qz-menu > div button:active { background: #0000000d; }
 /* who answers now (Buzzer) */
 .qz-now { width: min(760px, 100%); padding: clamp(10px, 1.8vmin, 16px) 18px; border-radius: 18px; background: var(--gold); color: var(--ink); text-align: center; font: 800 clamp(20px, 3.6vmin, 36px)/1.15 var(--f2); }
 .qz-now.ok { background: var(--leaf); color: #fff; }
@@ -1589,3 +1615,21 @@ body.in-live .mbar { bottom: 0; padding-bottom: env(safe-area-inset-bottom); }
 .qz-ans b { color: var(--gold); }
 .qz-all-ans li small { flex: none; color: #ffffff99; font-weight: 700; }
 @media (prefers-reduced-motion: reduce) { .qz-spot, .qz-drop, .qz-names span.new, .qz-cd { animation: none !important; } }
+
+/* ============================================================
+   Motion polish (Emil Kowalski + Apple fluid interfaces)
+   ============================================================ */
+/* every pressable: the press lands fast, the release eases back */
+:is(.gcard-btn, .vk-keys button, .vk-add, .sb-btns button, .tools-row button, .chip, .mu-skip, .wel-type, .pad):active { transition-duration: var(--press); }
+/* Reduced motion: fewer and gentler, not zero. Fades and colour stay; slides, sways and bounces go. */
+@media (prefers-reduced-motion: reduce) {
+  .bunting .flag { animation: none; }
+  .sheet { animation: sheetFade .2s ease both; }
+  .sheet-ghost .sheet { animation: sheetFadeOut .16s ease both; }
+  .toast, .toast.show { transform: translate(-50%, 0); }
+  .btn::after { transition: none; }
+  .gcard, .btn, .icon-btn { transition-property: box-shadow, color, background-color; }
+  .vk-box, .vk-tx, .tvh-name, .tvh-sub, .tvh-qr { animation-name: vkIn !important; }
+}
+@keyframes sheetFade { from { opacity: 0; } }
+@keyframes sheetFadeOut { to { opacity: 0; } }

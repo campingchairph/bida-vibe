@@ -554,6 +554,7 @@ function tvGo() {
 /* ---------- TV home: what guests see while the host sets things up ----------
    Only the card's background with its decorations moving, the event name, the subtitle and the
    videoke QR, between the app's flag rows. No date, place, welcome text, RSVP or menus. */
+const REDUCE_MOTION = matchMedia('(prefers-reduced-motion: reduce)');
 const TVH = { tab: false, raf: 0, last: 0, t0: 0, W: 1920, H: 1080, qrUrl: '' };
 const tvhOn = () => isTV() && !TVH.tab && !$('#app').hidden;
 function tvhEl() {
@@ -608,12 +609,14 @@ async function tvhQR() {
 // ~30 frames a second; stops drawing while a game, the videoke or the music video covers it
 function tvhFrame(now) {
   TVH.raf = requestAnimationFrame(tvhFrame);
-  if (now - TVH.last < 32 || document.hidden) return;
+  // reduced motion: a still picture of the decorations, redrawn once a second (theme or size changes)
+  const still = REDUCE_MOTION.matches;
+  if (now - TVH.last < (still ? 1000 : 32) || document.hidden) return;
   TVH.last = now;
   if (now - (TVH.txtAt || 0) > 3000) { TVH.txtAt = now; tvhRenderText(); }    // picks up a new name/subtitle (account sync)
   if (!$('#vk-stage').hidden || !$('#sb-stage').hidden || !$('#tl-stage').hidden || ($('#card-tv') && !$('#card-tv').hidden) || document.body.classList.contains('mtv')) return;
   const cv = $('#tv-home .tvh-cv'); if (!cv) return;
-  const ctx = cv.getContext('2d'), W = TVH.W, H = TVH.H, t = now / 1000;
+  const ctx = cv.getContext('2d'), W = TVH.W, H = TVH.H, t = still ? 2.5 : now / 1000;
   ctx.setTransform(cv.width / W, 0, 0, cv.height / H, 0, 0);
   const th = cardTheme();
   if (th.id !== TVH.thId) { TVH.thId = th.id; tvhRenderText(); }     // theme changed (account sync): new text colours too
@@ -6080,16 +6083,67 @@ function tickLive() {
 let lastFocus;
 function openSheet(html) {
   lastFocus = document.activeElement;
+  $$('.sheet-ghost').forEach(g => g.remove());
   $('#sheet').innerHTML = '<div class="sheet-grip"></div>' + html;
   $('#sheet-wrap').hidden = false; document.body.style.overflow = 'hidden';
   $('#sheet').scrollTop = 0;
 }
-function closeSheet() {
+function closeSheet(opt) {
   clearInterval(stepTimer);
-  $('#sheet-wrap').hidden = true;
+  const w = $('#sheet-wrap');
+  if (!w.hidden && !(opt && opt.instant)) sheetGhost(w, opt && opt.fromY);
+  w.hidden = true;
+  const s = $('#sheet'); s.classList.remove('dragging'); s.style.transform = ''; s.style.transition = ''; w.style.backgroundColor = '';
   if ($('#live').hidden) document.body.style.overflow = '';
   lastFocus?.focus?.();
 }
+// The sheet slides back down the way it came. The real sheet closes at once (so nothing waits on the
+// animation and it can reopen right away); a copy without ids plays the exit and removes itself.
+function sheetGhost(w, fromY = 0) {
+  try {
+    const g = w.cloneNode(true); g.removeAttribute('id'); g.removeAttribute('onclick'); g.setAttribute('aria-hidden', 'true');
+    g.querySelectorAll('[id]').forEach(e => e.removeAttribute('id'));
+    g.classList.add('sheet-ghost'); g.style.backgroundColor = w.style.backgroundColor || '';
+    const sh = g.querySelector('.sheet'); if (sh) { sh.style.transform = ''; sh.style.setProperty('--from-y', fromY + 'px'); sh.scrollTop = $('#sheet').scrollTop; }
+    document.body.appendChild(g);
+    const done = () => g.remove(); g.addEventListener('animationend', e => { if (e.target === sh || e.target === g) setTimeout(done, 30); }); setTimeout(done, 600);
+  } catch (e) { }
+}
+// Drag the sheet down by its grip or title bar: follows the finger 1:1, rubber-bands upward,
+// closes on a long pull (40%) or a flick; otherwise settles back on the drawer curve.
+(function sheetDrag() {
+  const rubber = (x, d, c = .55) => (x * d * c) / (d + c * Math.abs(x));
+  let st = null;
+  document.addEventListener('pointerdown', e => {
+    const s = $('#sheet'); if (!s || $('#sheet-wrap').hidden || e.button > 0) return;
+    if (!e.target.closest('#sheet .sheet-grip, #sheet .sheet-head') || e.target.closest('button, input, select, textarea, a, label')) return;
+    st = { id: e.pointerId, y0: e.clientY, h: s.offsetHeight, dy: 0, moved: false, hist: [[e.timeStamp, e.clientY]] };
+    try { s.setPointerCapture(e.pointerId); } catch (x) { }
+  });
+  document.addEventListener('pointermove', e => {
+    if (!st || e.pointerId !== st.id) return;
+    const s = $('#sheet'), raw = e.clientY - st.y0;
+    if (!st.moved && Math.abs(raw) < 6) return;                     // small threshold so a tap stays a tap
+    st.moved = true; s.classList.add('dragging'); s.style.transition = 'none';
+    st.dy = raw < 0 ? rubber(raw, st.h) : raw;
+    s.style.transform = `translateY(${st.dy}px)`;
+    $('#sheet-wrap').style.backgroundColor = `rgba(30,26,22,${(.55 * Math.max(0, 1 - st.dy / st.h)).toFixed(3)})`;
+    st.hist.push([e.timeStamp, e.clientY]); if (st.hist.length > 6) st.hist.shift();
+  });
+  const end = e => {
+    if (!st || e.pointerId !== st.id) return;
+    const s = $('#sheet'), w = $('#sheet-wrap'), cur = st; st = null;
+    if (!cur.moved) return;
+    const [t0, y0] = cur.hist[0], [t1, y1] = cur.hist[cur.hist.length - 1];
+    const v = e.timeStamp - t1 > 80 ? 0 : (y1 - y0) / Math.max(1, t1 - t0);     // px per ms; a finger that stopped before letting go isn't a flick
+    if (cur.dy > cur.h * .4 || (v > .5 && cur.dy > 10)) { closeSheet({ fromY: cur.dy }); return; }
+    s.classList.remove('dragging');
+    s.style.transition = 'transform .3s var(--ease-drawer)'; s.style.transform = 'translateY(0)';
+    w.style.transition = 'background-color .3s ease'; w.style.backgroundColor = '';
+    setTimeout(() => { if (!st) { s.style.transition = ''; s.style.transform = ''; w.style.transition = ''; } }, 320);
+  };
+  document.addEventListener('pointerup', end); document.addEventListener('pointercancel', end);
+})();
 
 /* ============================================================
    KEYBOARD — Space = Talk (anywhere), 1–0/Q–P = pads
