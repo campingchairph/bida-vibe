@@ -1574,6 +1574,9 @@ body.in-live .mbar { bottom: 0; padding-bottom: env(safe-area-inset-bottom); }
 .qz-bigcount.ok b { color: #7ED98B; }
 @media (max-width: 760px) { .qz-row { flex-direction: column; } .qz-ppl { flex: none; max-height: 34vh; } }
 /* the big scoreboard (ready check, Menu → Scoreboard, final score) */
+.qz-settle span { display: inline-block; animation: qzQ 1s var(--ease-in-out) infinite; }
+@keyframes qzQ { 50% { transform: translateY(-6px) rotate(12deg); } }
+@media (prefers-reduced-motion: reduce) { .qz-settle span { animation: none; } }
 .qz-board { list-style: none; margin: 0; padding: 0; width: min(760px, 100%); display: flex; flex-direction: column; gap: 8px; }
 .qz-board li { display: flex; align-items: center; gap: 14px; padding: 10px 16px; border-radius: 16px; background: #ffffff14; border: 2px solid #ffffff2a; color: #fff; font: 800 clamp(18px, 3vmin, 30px)/1.1 var(--f); }
 .qz-board li span { flex: none; width: 1.6em; height: 1.6em; border-radius: 50%; display: grid; place-items: center; background: #ffffff22; font-size: .8em; }

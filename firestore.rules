@@ -278,7 +278,7 @@ service cloud.firestore {
     // and nobody else can. "all" lets anyone join when the host allowed it. One buzz/answer per player per round,
     // only while the round is live, stamped with server time. Deleting the game ends every link.
     // state 'ready' = "Handa na ba ang lahat?" before a question shows. board = the scoreboard the phones show.
-    function quizFields() { return ['owner', 'open', 'expires', 'mode', 'round', 'state', 'slots', 'all', 'qt', 'qtype', 'opts', 'board', 'updated']; }
+    function quizFields() { return ['owner', 'open', 'expires', 'mode', 'round', 'state', 'slots', 'all', 'qt', 'qtype', 'opts', 'board', 'bz', 'updated']; }
     function okQuiz(d) {
       return d.keys().hasOnly(quizFields()) && d.open is bool && d.expires is timestamp
         && d.mode in ['buzz', 'answer'] && d.round is int && d.round >= 0 && d.round <= 999
@@ -286,7 +286,10 @@ service cloud.firestore {
         && (!('qt' in d) || (d.qt is string && d.qt.size() <= 200))
         && (!('qtype' in d) || d.qtype in ['mc', 'text', ''])
         && (!('opts' in d) || (d.opts is list && d.opts.size() <= 4))
-        && (!('board' in d) || (d.board is list && d.board.size() <= 40));
+        && (!('board' in d) || (d.board is list && d.board.size() <= 40))
+        // Buzzer result from the TV: who was first, the line-up, whose turn (steal), who got it right
+        && (!('bz' in d) || d.bz == null || (d.bz is map && d.bz.keys().hasOnly(['r', 'f', 'n', 'o', 't', 'tn', 'w', 'wn'])
+            && d.bz.r is int && d.bz.o is list && d.bz.o.size() <= 40));
     }
     match /bv_quiz/{qid} {
       function qd() { return get(/databases/$(database)/documents/bv_quiz/$(qid)).data; }

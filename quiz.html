@@ -14,7 +14,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="bida.css?v=20261202c">
+<link rel="stylesheet" href="bida.css?v=20261207a">
 <style>
   html, body { background: var(--ink); color: #fff; }
   body { min-height: 100vh; min-height: 100dvh; font-size: 17px; }
@@ -31,6 +31,11 @@
   .qp-buzz.done { background: var(--leaf); box-shadow: 0 6px 0 #22602d; transform: translateY(8px); }
   .qp-ans { width: 100%; min-height: 64px; font: 800 22px/1.2 var(--f); padding: 14px; border: 3px solid var(--gold); border-radius: 16px; background: #fff; color: var(--ink); text-align: center; }
   .qp-big { font-size: 64px; line-height: 1; }
+  .qp-win { color: var(--gold); font-size: clamp(40px, 13vw, 60px); }
+  .qp-rt { opacity: .8; }
+  .qp-pulse { animation: qpPulse 1s ease-in-out infinite; }
+  @keyframes qpPulse { 50% { transform: scale(1.12) rotate(-8deg); } }
+  @media (prefers-reduced-motion: reduce) { .qp-pulse { animation: none; } }
   .qp-err { color: #FFB4A6; font: 800 15px/1.3 var(--f); min-height: 1.3em; }
   .qp-buzz.wait { background: #5b524a; box-shadow: 0 14px 0 #2f2a25, 0 0 0 10px #ffffff22; }
   .qp-cd { font: 800 clamp(90px, 30vw, 150px)/1 var(--f2); color: var(--gold); }
@@ -143,7 +148,7 @@
           + (q.qtype === 'mc' && opts.length ? `<p class="qp-opts">${opts.map(([L, o]) => `<b>${L}.</b> ${esc(o)}`).join('<br>')}</p>` : '')
           + `<button class="qp-buzz" id="qp-buzz" aria-label="Buzzer">PINDOT!</button><p id="qp-hint">Alam mo? Pindot! Sasabihin mo ang sagot.</p>`);
         S.arm.phase = 'go'; S.arm.start = performance.now(); buzz(40);
-        $('#qp-buzz').addEventListener('pointerdown', onBuzz);
+        $('#qp-buzz').addEventListener('pointerdown', onBuzz); stealHint();
       } else if (q.mode === 'buzz') {
         S.arm.phase = 'wait';
         show(meTag() + `<p>Round ${r}</p><button class="qp-buzz wait" id="qp-buzz" aria-label="Buzzer">HINTAY…</button><p id="qp-hint">Pindutin pag naging PINDOT!</p>`);
@@ -152,8 +157,8 @@
           if (!S.arm || S.arm.round !== r || S.arm.phase !== 'wait') return;
           S.arm.phase = 'go'; S.arm.start = performance.now();
           const b = $('#qp-buzz'); if (b) { b.classList.remove('wait'); b.textContent = 'PINDOT!'; } buzz(40);
-          const h = $('#qp-hint'); if (h) h.textContent = '';
-        }, 600 + Math.floor(Math.random() * 1600));
+          const h = $('#qp-hint'); if (h) h.textContent = ''; stealHint();
+        }, 600 + [...(qid + ':' + r)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7) % 1600);   // same moment on every phone, still unguessable
       } else question(r);
     }, steps.length * 650);
   }
@@ -204,11 +209,30 @@
     catch (e) { const er = $('#qp-err'); if (er) er.textContent = 'Hindi naipadala. Pindutin ulit.'; }
     S.readying = false; render(true);
   }
+  // Buzzer result. This phone NEVER decides by itself who was first: only the TV does (it sees every buzz),
+  // and sends it in the game doc (bz). Until then: "Sino kaya ang nauna?".
+  const bzNow = () => (S.q && S.q.bz && S.q.bz.r === S.q.round ? S.q.bz : null);
+  function stealHint() {
+    const bz = bzNow(), h = $('#qp-hint'), b = $('#qp-buzz');
+    if (!bz || !h || !b || !S.arm || S.arm.phase === 'sent') return;
+    h.innerHTML = `Nauna si <b>${esc(bz.n || 'ibang player')}</b>! Pindot pa rin para sa steal.`;
+  }
+  function buzzResult(me, s, sent) {
+    const bz = bzNow(), uid = myUid(), rt = s ? `<p class="qp-rt">Reaction mo: <b>${(s.rt / 1000).toFixed(3)}s</b></p>` : '';
+    if (!bz) return me + `<div class="qp-big qp-pulse" aria-hidden="true">🔔</div><h1>Sino kaya ang nauna?</h1>${rt}<p>Hinihintay ang TV…</p>`;
+    const rank = bz.o.indexOf(uid) + 1, first = esc(bz.n || 'ibang player');
+    if (bz.w && bz.w === uid) return me + `<div class="qp-big" aria-hidden="true">🎉</div><h1 class="qp-win">Tama ka! +1</h1>${rt}` + boardHTML();
+    if (bz.t === uid && bz.f !== uid) return me + `<div class="qp-big" aria-hidden="true">🎤</div><h1 class="qp-win">Ikaw na!</h1><p>Steal mo na. Sabihin nang malakas ang sagot mo!</p>${rt}`;
+    if (bz.f === uid) return me + `<div class="qp-big" aria-hidden="true">🥇</div><h1 class="qp-win">Nauna ka!</h1>`
+      + (bz.w ? `<p>Tama si <b>${esc(bz.wn)}</b>.</p>` : `<p>${bz.t && bz.t !== uid ? `Steal na ni <b>${esc(bz.tn)}</b>.` : 'Ikaw ang sasagot. Sabihin nang malakas ang sagot mo!'}</p>`) + rt;
+    return me + `<div class="qp-big" aria-hidden="true">🐢</div><h1>Nahuli ka</h1><p>Nauna si <b>${first}</b>.${rank > 1 ? ` Pang-${rank} ka.` : ''}</p>`
+      + (bz.w ? `<p>Tama si <b>${esc(bz.wn)}</b>.</p>` : sent ? '<p>Kapag mali ang nauna, baka ikaw ang mag-steal.</p>' : '<p>Hindi ka nakapindot sa round na ito.</p>') + rt;
+  }
   function render(force) {
     if (!S.q || !S.me) return;
     const q = S.q, sent = sentGet(q.round), me = meTag();
     // the poll and the live listener both call this: only redraw when something actually changed
-    const key = JSON.stringify([q.round, q.state, q.qt, q.board, sent, readyGet(q.round)]);
+    const key = JSON.stringify([q.round, q.state, q.qt, q.board, sent, readyGet(q.round), bzNow()]);
     if (!force && key === S.key) return; S.key = key;
     if (q.state === 'join' || !q.round) { clearTimers(); S.arm = null; return show(me + `<div class="qp-big" aria-hidden="true">⏳</div><h1>Naka-join ka na!</h1><p>Hintayin ang host na magsimula.</p>` + boardHTML()); }
     if (q.state === 'ready') {
@@ -219,14 +243,19 @@
       $('#qp-ready').onclick = readyGo; buzz([30, 60, 30]);
       return;
     }
+    const sentObj = sent ? JSON.parse(sent) : null;
+    if (q.mode === 'buzz' && (!sentObj || sentObj.ok) && ((sentObj && (q.state === 'live' || q.state === 'locked')) || (q.state === 'locked' && bzNow()))) {
+      clearTimers(); if (q.state === 'locked') S.arm = null; return show(buzzResult(me, sentObj, !!sentObj));
+    }
     if (q.state === 'locked') { clearTimers(); S.arm = null; return show(me + `<div class="qp-big" aria-hidden="true">📺</div><h1>Tingnan ang TV!</h1><p>${sent ? 'Naipadala ang sagot mo.' : 'Hindi ka nakaabot sa round na ito.'}</p>` + boardHTML()); }
     if (sent) {
       clearTimers(); const s = JSON.parse(sent);
       if (!s.ok) return show(me + `<div class="qp-big" aria-hidden="true">⚡</div><h1>Hindi naipadala</h1><p>${s.rt < 80 ? 'Masyadong mabilis para sa tao, kaya hindi tinanggap. Hintayin ang susunod na round.' : 'Baka sarado na ang round.'}</p>`);
-      return show(me + `<div class="qp-big" aria-hidden="true">${q.mode === 'buzz' ? '🔔' : '📨'}</div><h1>${q.mode === 'buzz' ? 'Napindot mo!' : 'Naipadala!'}</h1>
-        <p>${q.mode === 'buzz' ? `Reaction mo: <b>${(s.rt / 1000).toFixed(3)}s</b>` : `"${esc(q.qtype === 'mc' && /^[A-D]$/.test(s.ans) ? `${s.ans}. ${q.opts['ABCD'.indexOf(s.ans)] || ''}` : s.ans)}"`}</p><p>Tingnan sa TV ang resulta.</p>`);
+      return show(me + `<div class="qp-big" aria-hidden="true">📨</div><h1>Naipadala!</h1>
+        <p>${q.mode === 'buzz' ? '' : `"${esc(q.qtype === 'mc' && /^[A-D]$/.test(s.ans) ? `${s.ans}. ${q.opts['ABCD'.indexOf(s.ans)] || ''}` : s.ans)}"`}</p><p>Tingnan sa TV ang resulta.</p>`);
     }
     if (!S.arm || S.arm.round !== q.round) arm();             // start this round's countdown once
+    stealHint();
   }
 
   auth.signInAnonymously().then(async () => {
@@ -242,7 +271,10 @@
       const first = !S.q;
       S.q = { mode: x.mode === 'answer' ? 'answer' : 'buzz', round: x.round | 0, state: x.state || 'join', slots: Array.isArray(x.slots) ? x.slots : [], all: !!x.all,
         qt: String(x.qt || '').slice(0, 200), qtype: x.qtype === 'mc' ? 'mc' : 'text', opts: Array.isArray(x.opts) ? x.opts.slice(0, 4).map(o => String(o || '').slice(0, 60)) : [],
-        board: (Array.isArray(x.board) ? x.board : []).slice(0, 40).map(b => ({ u: String((b && b.u) || ''), n: String((b && b.n) || '').slice(0, 24), s: Number.isFinite(b && b.s) ? b.s : 0 })) };
+        board: (Array.isArray(x.board) ? x.board : []).slice(0, 40).map(b => ({ u: String((b && b.u) || ''), n: String((b && b.n) || '').slice(0, 24), s: Number.isFinite(b && b.s) ? b.s : 0 })),
+        bz: x.bz && typeof x.bz === 'object' && Number.isInteger(x.bz.r) ? { r: x.bz.r, f: String(x.bz.f || ''), n: String(x.bz.n || '').slice(0, 24),
+          o: (Array.isArray(x.bz.o) ? x.bz.o : []).slice(0, 40).map(String), t: String(x.bz.t || ''), tn: String(x.bz.tn || '').slice(0, 24),
+          w: String(x.bz.w || ''), wn: String(x.bz.wn || '').slice(0, 24) } : null };
       if (slot === 'all' && !S.q.all && !S.me) { over = true; clearInterval(poll); ended('Hindi para sa lahat ang game na ito', 'I-scan ang QR na para sa iyo.'); return; }
       if (S.me && S.me.slot !== slot) { over = true; clearInterval(poll); ended('Iba ang QR mo', 'Ang phone na ito ay naka-join na sa ibang player.'); return; }
       if (!S.me) { if (first) joinScreen(); return; }

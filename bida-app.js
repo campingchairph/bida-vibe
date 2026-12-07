@@ -4349,6 +4349,7 @@ async function raffleGo() {
    Ending the game deletes it, so every QR link and joined phone stops working. */
 const QZ = { mode: 'buzz', who: 'slots', round: 0, state: 'join', slots: [], all: false, seats: {}, players: {}, hits: [], ok: {}, out: {}, reveal: false, won: '',
   edit: false, ready: {}, readyUnsub: null, revealing: 0, final: false, poll: 0, boardT: 0, boardLast: '', unsub: [], hitUnsub: null, hitRound: -1, spot: '', seen: null, drop: null, liveAt: 0, cdT: 0,
+  bzRound: 0, bzOrder: [], bzT: 0, bzLast: '',
   setup: { step: 1, mode: 'buzz', who: 'slots', names: ['Team A', 'Team B', 'Team C'], picks: [] } };
 const qzSlotKey = i => 'p' + (i + 1);
 function qzValid() { const q = BIDA.quiz; return !!(q && AUTH.user && q.owner === AUTH.user.uid && q.exp > Date.now()); }
@@ -4534,6 +4535,7 @@ function quizListen() {
     if (!s.exists) return;
     const x = s.data() || {}, wasRound = QZ.round, wasState = QZ.state;
     Object.assign(QZ, { mode: x.mode === 'answer' ? 'answer' : 'buzz', round: x.round | 0, state: x.state || 'join', slots: Array.isArray(x.slots) ? x.slots : [], all: !!x.all });
+    if (x.bz && x.bz.r === QZ.round && QZ.bzRound !== QZ.round && Array.isArray(x.bz.o)) { QZ.bzRound = QZ.round; QZ.bzOrder = x.bz.o.slice(); }
     if (QZ.state === 'live' && (QZ.round !== wasRound || wasState !== 'live')) { QZ.liveAt = Date.now(); clearTimeout(QZ.cdT); QZ.cdT = setTimeout(quizRender, 2200); }
     quizHitsListen(); quizRender();
   }, () => { }));
@@ -4568,8 +4570,42 @@ function quizHitsListen() {
 function qzSetHits(docs) {
   QZ.hits = docs.map(x => { const h = x.data() || {}; return { id: x.id, uid: h.uid, slot: h.slot, ans: String(h.ans || '').slice(0, 60), rt: Number.isFinite(h.rt) ? h.rt : 9e9, at: h.at && h.at.toMillis ? h.at.toMillis() : 9e15 }; })
     .filter(h => h.uid).sort((a, b) => a.rt - b.rt || a.at - b.at);   // fastest REACTION first (timed on each phone)
+  if (QZ.mode === 'buzz') qzBuzzCheck();
   if (QZ.state === 'locked') qzAward();
   quizRender();
+}
+/* Buzzer: who was REALLY first.
+   Each phone times its own reaction (fair, internet speed doesn't count), but a slow phone's buzz can arrive late.
+   So after the first buzz arrives the TV waits a moment ("Sino ang nauna?"), then LOCKS the order for good
+   and tells every phone the result (game doc field bz). A buzz arriving after that goes to the back of the line. */
+const QZ_SETTLE = 3000;
+function qzBuzzCheck() {
+  if (QZ.bzRound === QZ.round) {                                // decided: keep that order, late buzzes after it
+    const pos = uid => { const i = QZ.bzOrder.indexOf(uid); return i < 0 ? 1e6 : i; };
+    QZ.hits.sort((a, b) => pos(a.uid) - pos(b.uid) || a.rt - b.rt || a.at - b.at);
+    const late = QZ.hits.filter(h => !QZ.bzOrder.includes(h.uid));
+    if (late.length) { QZ.bzOrder = QZ.bzOrder.concat(late.map(h => h.uid)); qzBzPush(); }
+    return;
+  }
+  if (!QZ.hits.length || (QZ.state !== 'live' && QZ.state !== 'locked')) return;
+  const everyone = QZ.hits.length >= Object.keys(QZ.players).length;
+  if (everyone || QZ.state === 'locked') { qzDecide(); return; }
+  if (!QZ.bzT) { const r = QZ.round; QZ.bzT = setTimeout(() => { QZ.bzT = 0; if (QZ.round === r) { qzDecide(); quizRender(); } }, QZ_SETTLE); }
+}
+function qzDecide() {
+  clearTimeout(QZ.bzT); QZ.bzT = 0;
+  if (QZ.mode !== 'buzz' || QZ.bzRound === QZ.round || !QZ.hits.length) return;
+  QZ.bzRound = QZ.round; QZ.bzOrder = QZ.hits.map(h => h.uid);
+  qzBzPush(); try { vkSfx('up'); } catch (e) { }
+}
+// tell the phones: who was first, the line-up, whose turn it is (steal) and who got it right
+function qzBzPush() {
+  if (QZ.mode !== 'buzz' || QZ.bzRound !== QZ.round || !QZ.bzOrder.length) return;
+  const nm = uid => { const h = QZ.hits.find(x => x.uid === uid); return h ? qzName(h).slice(0, 24) : ''; };
+  const t = qzTurn(), w = QZ.won && QZ.hits.find(h => h.id === QZ.won), f = QZ.bzOrder[0];
+  const bz = { r: QZ.round, f, n: nm(f), o: QZ.bzOrder.slice(0, 40), t: t ? t.uid : '', tn: t ? nm(t.uid) : '', w: w ? w.uid : '', wn: w ? nm(w.uid) : '' };
+  const k = JSON.stringify(bz); if (k === QZ.bzLast) return; QZ.bzLast = k;
+  quizUpdate({ bz });
 }
 function qzSetReady(docs) {
   const r = {}; docs.forEach(x => { const d = x.data() || {}; if (d.uid && d.round === QZ.round) r[d.uid] = true; });
@@ -4676,12 +4712,14 @@ function quizRender() {
       // the fastest buzz answers out loud; a wrong answer passes the turn to the next fastest (steal)
       // ONE clear line: who answers now, with the two buttons. The steal line-up is a small line under it.
       const turn = qzTurn(), won = QZ.won && QZ.hits.find(h => h.id === QZ.won);
-      const turnBox = won ? `<div class="qz-now ok">✓ Tama si <b>${esc(qzName(won))}</b>! +1</div>`
-        : turn ? `<div class="qz-now">${QZ.hits.indexOf(turn) ? 'Steal' : 'Sasagot'}: <b>${esc(qzName(turn))}</b></div>
+      const settling = QZ.hits.length && QZ.bzRound !== QZ.round;
+      const turnBox = settling ? `<div class="qz-now qz-settle">Sino ang nauna<span>?</span></div>`
+        : won ? `<div class="qz-now ok">✓ Tama si <b>${esc(qzName(won))}</b>! +1</div>`
+        : turn ? `<div class="qz-now">${QZ.hits.indexOf(turn) ? 'Steal' : 'Nauna'}: <b>${esc(qzName(turn))}</b></div>
           <div class="qz-judge"><button class="btn btn--leaf btn--lg" onclick="quizRight()">✓ Tama +1</button><button class="btn btn--chili btn--lg" onclick="quizSteal()">✗ Mali${QZ.hits.length > QZ.hits.indexOf(turn) + 1 ? ', steal' : ''}</button></div>`
         : QZ.hits.length ? '<div class="qz-now">Walang nakasagot nang tama</div>'
         : `<p class="tl-empty">${QZ.state === 'live' ? 'Pindot na sa phone!' : 'Walang pumindot.'}</p>`;
-      const order = QZ.hits.length > 1 ? `<p class="qz-order">${QZ.hits.slice(0, 8).map((h, i) => `<span class="${QZ.out[h.id] ? 'out' : h === turn || h === won ? 'cur' : ''}">${i + 1}. ${esc(qzName(h))}</span>`).join('')}</p>` : '';
+      const order = !settling && QZ.hits.length > 1 ? `<p class="qz-order">${QZ.hits.slice(0, 8).map((h, i) => `<span class="${QZ.out[h.id] ? 'out' : h === turn || h === won ? 'cur' : ''}">${i + 1}. ${esc(qzName(h))}</span>`).join('')}</p>` : '';
       main = head + turnBox + order + (q && showAns ? `<p class="qz-ans">Tamang sagot: <b>${esc(ansTxt)}</b></p>` : '');
       acts = QZ.state === 'live' ? `<button class="btn btn--chili btn--lg" onclick="quizLock()">${ic('lock')}Stop</button>`
         : `<button class="btn btn--gold btn--lg" onclick="quizRound()">${ic('play')}${more ? 'Susunod na tanong' : `Round ${QZ.round + 1}`}</button>`
@@ -4721,10 +4759,11 @@ function quizRender() {
 function quizUpdate(data) { if (!qzValid()) return Promise.resolve(); return qzDoc().update({ ...data, updated: firebase.firestore.FieldValue.serverTimestamp() }).catch(() => toast('Hindi na-update. Check ang internet.')); }
 function quizRound() {
   QZ.ok = {}; QZ.hits = []; QZ.out = {}; QZ.reveal = false; QZ.won = ''; QZ.final = false; QZ.ready = {};
+  clearTimeout(QZ.bzT); QZ.bzT = 0; QZ.bzOrder = []; QZ.bzLast = '';
   const next = QZ.round + 1, q = qzGameQs()[next - 1];
   if (QZ.mode === 'answer' && !q) { toast('Wala nang tanong'); return; }
   // step 1 of a round: "Handa na ba ang lahat?" — nothing of the question is sent yet
-  quizUpdate({ round: next, state: 'ready', qt: '', qtype: '', opts: [] });
+  quizUpdate({ round: next, state: 'ready', qt: '', qtype: '', opts: [], bz: null });
   qzBoardPush();
   try { vkSfx('tick'); } catch (e) { }
 }
@@ -4737,18 +4776,18 @@ function quizReveal() {
   else quizUpdate({ state: 'live', qt: '', qtype: '', opts: [] });      // a Buzzer round with no question
   try { vkSfx('go'); } catch (e) { }
 }
-function quizLock() { quizUpdate({ state: 'locked' }); try { vkSfx('go'); } catch (e) { } }
+function quizLock() { if (QZ.mode === 'buzz') qzDecide(); quizUpdate({ state: 'locked' }); try { vkSfx('go'); } catch (e) { } }
 function quizPt(uid, d) { if (!BIDA.quiz) return; const sc = BIDA.quiz.sc = BIDA.quiz.sc || {}; sc[uid] = Math.max(-99, Math.min(999, (sc[uid] || 0) + d)); qzSave(); qzBoardPush(); try { vkSfx(d > 0 ? 'up' : 'down'); } catch (e) { } quizRender(); }
 // Buzzer: the host judges the spoken answer. Tama = +1 to whoever has the turn; Mali = the next fastest can steal.
-function qzTurn() { return QZ.won ? null : QZ.hits.find(h => !QZ.out[h.id]); }
+function qzTurn() { return QZ.won || (QZ.mode === 'buzz' && QZ.bzRound !== QZ.round) ? null : QZ.hits.find(h => !QZ.out[h.id]); }
 function quizRight() {
   const t = qzTurn(); if (!t) return;
-  QZ.won = t.id; QZ.reveal = true; quizPt(t.uid, 1);
+  QZ.won = t.id; QZ.reveal = true; quizPt(t.uid, 1); qzBzPush();
   if (QZ.state === 'live') quizLock();
 }
 function quizSteal() {
   const t = qzTurn(); if (!t) return;
-  QZ.out[t.id] = true; try { vkSfx('down'); } catch (e) { } quizRender();
+  QZ.out[t.id] = true; try { vkSfx('down'); } catch (e) { } qzBzPush(); quizRender();
 }
 function quizMark(hid) { const h = QZ.hits.find(x => x.id === hid); if (!h) return; QZ.ok[hid] = !qzCorrect(h); qzAward(); quizRender(); }
 async function quizEnd() {
